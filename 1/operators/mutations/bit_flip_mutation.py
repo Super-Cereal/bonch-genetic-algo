@@ -1,6 +1,6 @@
 import random
 
-from mutations.interface import MutationStrategy
+from core.interface import MutationStrategy
 
 
 class BitFlipMutation(MutationStrategy):

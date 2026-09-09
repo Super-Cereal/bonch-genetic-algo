@@ -1,6 +1,6 @@
 import random
 
-from crossovers.interface import CrossoverStrategy
+from core.interface import CrossoverStrategy
 
 
 class SinglePointCrossover(CrossoverStrategy):

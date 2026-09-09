@@ -1,9 +1,9 @@
 from typing import Tuple, List
 
-from decoders.interface import DecoderStrategy
+from core.interface import BinaryDecoderStrategy
 
 
-class BinaryDecoder(DecoderStrategy):
+class BinaryDecoder(BinaryDecoderStrategy[float]):
     """Преобразует битовую строку в вещественное число в заданных границах."""
 
     def __init__(self, chrom_len: int, borders: Tuple[float, float]):

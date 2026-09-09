@@ -1,6 +1,6 @@
 import random
 
-from selections.interface import SelectionStrategy
+from core.interface import SelectionStrategy
 
 
 class TournamentSelection(SelectionStrategy):

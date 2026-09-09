@@ -1,0 +1,43 @@
+@startuml
+left to right direction
+
+abstract class GeneticAlgorithm<FitnessFnArgs> {
+    +run() : Tuple<List<int>, float, List<Snapshot<FitnessFnArgs>>>
+}
+
+abstract class BinaryDecoderStrategy<FitnessFnArgs> {
+    +chrom_len : int
+    +decode(chromosome: List<int>) : FitnessFnArgs
+}
+
+abstract class CrossoverStrategy {
+    +crossover(parent1: List<int>, parent2: List<int>) : Tuple<List<int>, List<int>>
+}
+
+abstract class MutationStrategy {
+    +mutate(chromosome: List<int>) : List<int>
+}
+
+abstract class SelectionStrategy {
+    +select(population: List<List<int>>, fitnesses: List<float>) : List<int>
+}
+
+abstract class Plotter<FitnessFnArgs> {
+    +plot(snapshots: List<Snapshot<FitnessFnArgs>>)
+}
+
+class FitnessFnArgs <<external>>
+class Snapshot<FitnessFnArgs> <<external>>
+
+GeneticAlgorithm ..> Snapshot
+GeneticAlgorithm ..> BinaryDecoderStrategy
+GeneticAlgorithm ..> CrossoverStrategy
+GeneticAlgorithm ..> MutationStrategy
+GeneticAlgorithm ..> SelectionStrategy
+
+GeneticAlgorithm ..> FitnessFnArgs
+Plotter ..> FitnessFnArgs
+BinaryDecoderStrategy ..> FitnessFnArgs
+Plotter ..> Snapshot
+
+@enduml
