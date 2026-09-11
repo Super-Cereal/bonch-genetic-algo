@@ -1,0 +1,108 @@
+@startuml
+left to right direction
+
+data class Individual {
+    +chromosome : List<int>
+    +fitness : float
+}
+
+data class Snapshot {
+    +generation_idx : int
+    +best_individual : Individual
+    +population : List<Individual>
+}
+
+abstract class GeneticAlgorithmStrategy {
+    +run(initial_chromosomes: List<List<int>>) : Tuple<Individual, List<Snapshot>>
+}
+
+class GeneticAlgorithm {
+    +run(initial_chromosomes: List<List<int>>) : Tuple<Individual, List<Snapshot>>
+}
+
+abstract class CrossoverStrategy {
+    +crossover(chromosome1: List<int>, chromosome2: List<int>) : Tuple<List<int>, List<int>>
+}
+
+abstract class MutationStrategy {
+    +mutate(chromosome: List<int>) : List<int>
+}
+
+abstract class SelectionStrategy {
+    +select(population: List<Individual>) : Individual
+}
+
+abstract class Plotter {
+    +plot(snapshots: List<Snapshot>)
+}
+
+' --- Реализации для задачи комивояжера (перестановочная кодировка) ---
+class OrderCrossover {
+    +crossover(parent1: List<int>, parent2: List<int>) : Tuple<List<int>, List<int>>
+}
+
+class InversionMutation {
+    +mutate(chromosome: List<int>) : List<int>
+}
+
+class TspPlotter {
+    +plot(snapshots: List<Snapshot>)
+}
+
+' --- Реализации для двоичной кодировки ---
+class BinaryDecoder {
+    +chrom_len : int
+    +decode(chromosome: List<int>) : float
+}
+
+class MultiVariableBinaryDecoder {
+    +chrom_len : int
+    +decode(chromosome: List<int>) : List<float>
+}
+
+class TournamentSelection {
+    +select(population: List<Individual>) : Individual
+}
+
+class SinglePointCrossover {
+    +crossover(parent1: List<int>, parent2: List<int>) : Tuple<List<int>, List<int>>
+}
+
+class BitFlipMutation {
+    +mutate(chromosome: List<int>) : List<int>
+}
+
+class Plotter2d {
+    +plot(snapshots: List<Snapshot>)
+}
+
+class MultiVariablePlotter2d {
+    +plot(snapshots: List<Snapshot>)
+}
+
+class PlotterConvergence {
+    +plot(snapshots: List<Snapshot>)
+}
+
+GeneticAlgorithm --|> GeneticAlgorithmStrategy
+TournamentSelection ..|> SelectionStrategy
+SinglePointCrossover ..|> CrossoverStrategy
+BitFlipMutation ..|> MutationStrategy
+OrderCrossover ..|> CrossoverStrategy
+InversionMutation ..|> MutationStrategy
+Plotter2d ..|> Plotter
+MultiVariablePlotter2d ..|> Plotter
+PlotterConvergence ..|> Plotter
+TspPlotter ..|> Plotter
+
+GeneticAlgorithm ..> CrossoverStrategy
+GeneticAlgorithm ..> MutationStrategy
+GeneticAlgorithm ..> SelectionStrategy
+GeneticAlgorithm ..> Individual
+GeneticAlgorithm ..> Snapshot
+Snapshot ..> Individual
+Plotter ..> Snapshot
+MultiVariablePlotter2d ..> Plotter2d
+MultiVariablePlotter2d ..> MultiVariableBinaryDecoder
+
+@enduml
