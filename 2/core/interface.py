@@ -35,3 +35,11 @@ class SelectionStrategy(ABC):
     def select(self, population: List[Individual]) -> Individual:
         """Выбирает одну особь из популяции."""
         pass
+
+
+class LocalSearchStrategy(ABC):
+    """Локальный поиск: улучшает особь и возвращает улучшенную."""
+
+    @abstractmethod
+    def improve(self, chromosome: TChromosome) -> TChromosome:
+        pass

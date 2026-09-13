@@ -3,7 +3,7 @@ from typing import Callable, List
 
 from core.interface import \
     GeneticAlgorithmStrategy, SelectionStrategy, \
-    CrossoverStrategy, MutationStrategy
+    CrossoverStrategy, MutationStrategy, LocalSearchStrategy
 from shared.dataclasses import Individual, Snapshot
 from shared.types import TChromosome, TFitnessFnResult
 
@@ -16,6 +16,7 @@ class GeneticAlgorithm(GeneticAlgorithmStrategy):
                  selection: SelectionStrategy,
                  crossover: CrossoverStrategy,
                  mutation: MutationStrategy,
+                 elitism: int,
                  max_generations: int,
                  stagnation_limit: int,
                  snapshot_interval: int):
@@ -23,6 +24,7 @@ class GeneticAlgorithm(GeneticAlgorithmStrategy):
         self._selection = selection
         self._crossover = crossover
         self._mutation = mutation
+        self._elitism = elitism
         self._max_generations = max_generations
         self._stagnation_limit = stagnation_limit
         self._snapshot_interval = snapshot_interval
@@ -33,7 +35,10 @@ class GeneticAlgorithm(GeneticAlgorithmStrategy):
 
     def _form_next_population(self, population: List[Individual]):
         '''Формирование следующего поколения'''
-        next_chromosomes = []
+
+        order = sorted(population, key=lambda idv: idv.fitness, reverse=True)
+        next_chromosomes = [idv.chromosome for idv in order[:self._elitism]]
+
         while len(next_chromosomes) < len(population):
             parent1 = self._selection.select(population)
             parent2 = self._selection.select(population)

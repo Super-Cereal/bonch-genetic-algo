@@ -1,6 +1,7 @@
-import matplotlib.pyplot as plt
-
 from typing import List
+
+import math
+import matplotlib.pyplot as plt
 
 from visualization.interface import Plotter
 from resolvers.tsp.tsp import City, total_distance
@@ -10,9 +11,9 @@ from shared.dataclasses import Snapshot
 class TspPlotter(Plotter):
     """Отображает решение задачи комивояжера.
 
-    Строит сетку снимков (по одному на поколение): точки городов и лучший
-    маршрут на момент этого поколения. Отдельным графиком показывает финальный
-    лучший маршрут крупно.
+    Строит сетку снимков (не более 6, равномерно отобранных из всех
+    поколений): точки городов и лучший маршрут на момент этого поколения.
+    Отдельным графиком — сходимость по всем поколениям.
     """
 
     def __init__(self, cities: List[City]):
@@ -45,36 +46,36 @@ class TspPlotter(Plotter):
         ax.grid(True)
 
     def plot(self, snapshots: List[Snapshot]):
-        n = len(snapshots)
-        if n == 0:
+        if not snapshots:
             return
 
+        # В сетку помещается не более 6 снимков: если снапшотов больше,
+        # берём равномерно распределённые (включая первый и последний)
+        max_plots = 6
+        if len(snapshots) > max_plots:
+            step = (len(snapshots) - 1) / (max_plots - 1)
+            idxs = [int(round(i * step)) for i in range(max_plots)]
+        else:
+            idxs = list(range(len(snapshots)))
+        selected = [snapshots[i] for i in idxs]
+
         cols = 3
-        rows = int(-(-n // cols))  # ceil(n / cols)
+        rows = math.ceil(len(selected) / cols)
         _, axes = plt.subplots(rows, cols, figsize=(5 * cols, 4.5 * rows))
         axes = axes.flatten() if rows * cols > 1 else [axes]
 
-        for i, snap in enumerate(snapshots):
+        for i, snap in enumerate(selected):
             ax = axes[i]
             best_route = snap.best_individual.chromosome
             length = total_distance(best_route, self.cities)
             self._draw(ax, best_route)
-            ax.set_title(f'Поколение {snap.generation_idx}\nДлина: {length:.2f}')
+            ax.set_title(
+                f'Поколение {snap.generation_idx}\nДлина: {length:.2f}')
 
-        for j in range(n, len(axes)):
+        for j in range(len(selected), len(axes)):
             axes[j].axis('off')
 
         plt.suptitle('Эволюция лучшего маршрута')
-        plt.tight_layout()
-        plt.show()
-
-        # финальный лучший маршрут крупно
-        final_route = snapshots[-1].best_individual.chromosome
-        final_length = total_distance(final_route, self.cities)
-        fig, ax = plt.subplots(figsize=(7, 7))
-        self._draw(ax, final_route)
-        ax.set_title(f'Финальный лучший маршрут (поколение '
-                     f'{snapshots[-1].generation_idx}, длина {final_length:.2f})')
         plt.tight_layout()
         plt.show()
 

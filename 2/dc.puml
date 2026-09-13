@@ -45,6 +45,10 @@ class InversionMutation {
     +mutate(chromosome: List<int>) : List<int>
 }
 
+class TwoOptLocalSearch {
+    +improve(chromosome: List<int>) : List<int>
+}
+
 class TspPlotter {
     +plot(snapshots: List<Snapshot>)
 }

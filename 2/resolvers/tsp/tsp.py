@@ -7,12 +7,22 @@ Coordinate = float
 City = Tuple[Coordinate, Coordinate]
 
 
-def generate_cities(count: int, border: float = 100.0) -> List[City]:
+def generate_cities(count: int, border: float) -> List[City]:
     """Генерирует случайные координаты городов в квадрате [0, border]x[0, border]."""
     cities: List[City] = []
     for _ in range(count):
         x = random.uniform(0.0, border)
         y = random.uniform(0.0, border)
+        cities.append((x, y))
+    return cities
+
+
+def generate_1line_cities(count: int) -> List[City]:
+    """Генерирует координаты городов на 1 линии."""
+    cities: List[City] = []
+    for i in range(count):
+        x = i
+        y = 0
         cities.append((x, y))
     return cities
 

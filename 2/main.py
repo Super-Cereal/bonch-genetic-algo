@@ -61,6 +61,7 @@ if __name__ == "__main__":
         selection,
         crossover,
         mutation,
+        elitism=0,
         max_generations=max_generations,
         stagnation_limit=stagnation_limit,
         snapshot_interval=snapshot_interval,
