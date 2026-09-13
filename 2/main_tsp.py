@@ -3,6 +3,7 @@ import time
 
 from core.genetic_algorithm import GeneticAlgorithm
 from operators.selections.tournament_selection import TournamentSelection
+from operators.selections.roulette_selection import RouletteSelection
 from operators.crossovers.order_crossover import OrderCrossover
 from operators.mutations.inversion_mutation import InversionMutation
 from operators.elitism.top_n_elitism import TopNElitism
@@ -18,23 +19,23 @@ if __name__ == "__main__":
     cities_count = 100
     pop_size = 400
 
-    # cities = generate_cities(cities_count, 100)
-    cities = generate_1line_cities(cities_count)
+    cities = generate_cities(cities_count, border=100)
+    # cities = generate_1line_cities(cities_count)
     initial_population = [
         random.sample(range(cities_count), cities_count) for _ in range(pop_size)
     ]
 
     ga = GeneticAlgorithm(
         fitness=lambda chromosome: -total_distance(chromosome, cities),
-        selection=TournamentSelection(2),
+        selection=TournamentSelection(),
         crossover=OrderCrossover(0.7),
         mutation=InversionMutation(0.1),
-        elitism=TopNElitism(5),
+        elitism=TopNElitism(3),
         terminationList=[
             StagnationTermination(50),
-            MaxGenerationsTermination(1000)
+            MaxGenerationsTermination(10000)
         ],
-        snapshot_interval=30,
+        snapshot_interval=100,
     )
 
     start_time = time.perf_counter()
