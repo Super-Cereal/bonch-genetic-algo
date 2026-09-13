@@ -3,9 +3,9 @@ from typing import List
 import math
 import matplotlib.pyplot as plt
 
-from visualization.interface import Plotter
 from resolvers.tsp.tsp import City, total_distance
 from shared.dataclasses import Snapshot
+from visualization.interface import Plotter
 
 
 class TspPlotter(Plotter):

@@ -17,3 +17,5 @@ class Snapshot():
     generation_idx: int
     best_individual: Individual
     population: List[Individual]
+    population_avg_fitness: TFitnessFnResult
+    stagnant_gens: int

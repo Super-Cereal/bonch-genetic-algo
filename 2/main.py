@@ -1,15 +1,17 @@
-import random
 from typing import List
+
+import random
 import numpy as np
 
-from resolvers.binary_decoders.binary_decoder import BinaryDecoder
-from resolvers.binary_decoders.multi_variable_binary_decoder import MultiVariableBinaryDecoder
-
+from core.genetic_algorithm import GeneticAlgorithm
 from operators.selections.tournament_selection import TournamentSelection
 from operators.crossovers.single_point_crossover import SinglePointCrossover
 from operators.mutations.bit_flip_mutation import BitFlipMutation
-from core.genetic_algorithm import GeneticAlgorithm
-
+from operators.elitism.top_n_elitism import TopNElitism
+from operators.termination.stagnation_termination import StagnationTermination
+from operators.termination.max_generations_termination import MaxGenerationsTermination
+from resolvers.binary_decoders.binary_decoder import BinaryDecoder
+from resolvers.binary_decoders.multi_variable_binary_decoder import MultiVariableBinaryDecoder
 from visualization.plotter_2d import Plotter2d
 from visualization.plotter_convergence import PlotterConvergence
 from visualization.multi_variable_plotter_2d import MultiVariablePlotter2d
@@ -32,39 +34,30 @@ if __name__ == "__main__":
     variables_count = 2
     plotter_variable_idx = 0
 
-    borders = [(-10.0, 10.0), (-10.0, 10.0)]
     chrom_len = 15
     pop_size = 40
-    selection_size = 2
-    crossover_rate = 0.8
-    mutation_rate = 0.1
-    max_generations = 1000
-    stagnation_limit = 3
-    snapshot_interval = 5
+    initial_population = [
+        [random.randint(0, 1) for _ in range(chrom_len)] for _ in range(pop_size)
+    ]
 
+    borders = [(-10.0, 10.0), (-10.0, 10.0)]
     decoder = MultiVariableBinaryDecoder(
-        borders, variables_count=variables_count)
+        borders,
+        variables_count=variables_count
+    )
     # decoder = BinaryDecoder(borders[0])
-    selection = TournamentSelection(selection_size)
-    crossover = SinglePointCrossover(crossover_rate)
-    mutation = BitFlipMutation(mutation_rate)
-
-    initial_population = [[random.randint(0, 1) for _ in range(chrom_len)]
-                          for _ in range(pop_size)]
-
-    # Фитнес-функция ГА принимает хромосому: декодируем и вычисляем функцию
-    def ga_fitness(chromosome: List[int]) -> float:
-        return fitness(decoder.decode(chromosome))
 
     ga = GeneticAlgorithm(
-        ga_fitness,
-        selection,
-        crossover,
-        mutation,
-        elitism=0,
-        max_generations=max_generations,
-        stagnation_limit=stagnation_limit,
-        snapshot_interval=snapshot_interval,
+        fitness=lambda chromosome: fitness(decoder.decode(chromosome)),
+        selection=TournamentSelection(2),
+        crossover=SinglePointCrossover(0.8),
+        mutation=BitFlipMutation(0.1),
+        elitism=TopNElitism(0),
+        terminationList=[
+            StagnationTermination(30),
+            MaxGenerationsTermination(1000)
+        ],
+        snapshot_interval=5,
     )
 
     best_individual, snapshots = ga.run(initial_population)

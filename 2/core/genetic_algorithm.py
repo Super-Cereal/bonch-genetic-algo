@@ -3,41 +3,39 @@ from typing import Callable, List
 
 from core.interface import \
     GeneticAlgorithmStrategy, SelectionStrategy, \
-    CrossoverStrategy, MutationStrategy, LocalSearchStrategy
+    CrossoverStrategy, MutationStrategy, \
+    ElitismStrategy, TerminationStrategy
 from shared.dataclasses import Individual, Snapshot
 from shared.types import TChromosome, TFitnessFnResult
 
 
 class GeneticAlgorithm(GeneticAlgorithmStrategy):
-    """Организует выполнение генетического алгоритма."""
-
     def __init__(self,
                  fitness: Callable[[TChromosome], TFitnessFnResult],
                  selection: SelectionStrategy,
                  crossover: CrossoverStrategy,
                  mutation: MutationStrategy,
-                 elitism: int,
-                 max_generations: int,
-                 stagnation_limit: int,
+                 elitism: ElitismStrategy,
+                 terminationList: List[TerminationStrategy],
                  snapshot_interval: int):
         self._fitness = fitness
         self._selection = selection
         self._crossover = crossover
         self._mutation = mutation
         self._elitism = elitism
-        self._max_generations = max_generations
-        self._stagnation_limit = stagnation_limit
+        self._terminationList = terminationList
         self._snapshot_interval = snapshot_interval
 
     def _form_population(self, chromosomes: List[TChromosome]):
         '''Формирование поколения – из хромосом делает обьекты с результатом функции'''
         return [Individual(c, self._fitness(c)) for c in chromosomes]
 
-    def _form_next_population(self, population: List[Individual]):
+    def _form_next_population(self, population_snapshot: Snapshot):
         '''Формирование следующего поколения'''
 
-        order = sorted(population, key=lambda idv: idv.fitness, reverse=True)
-        next_chromosomes = [idv.chromosome for idv in order[:self._elitism]]
+        population = population_snapshot.population
+        elites = self._elitism.select_elites(population_snapshot)
+        next_chromosomes = [idv.chromosome for idv in elites]
 
         while len(next_chromosomes) < len(population):
             parent1 = self._selection.select(population)
@@ -54,49 +52,52 @@ class GeneticAlgorithm(GeneticAlgorithmStrategy):
 
         return self._form_population(next_chromosomes)
 
-    def _get_best_individual(self, population: List[Individual]):
+    def _get_population_best_individual(self, population: List[Individual]):
         '''Получить лучшего в поколении'''
         return max(population, key=lambda idv: idv.fitness)
+
+    def _get_population_avg_fitness(self, population: List[Individual]):
+        '''Среднее значение фитнеса в поколении'''
+        return sum(idv.fitness for idv in population) / len(population)
 
     def run(self, initial_chromosomes):
         population = self._form_population(initial_chromosomes)
         best_individual = population[0]
+        stagnant_gens = 0
+        generation_idx = 0
 
         snapshots: List[Snapshot] = []
-        stagnant_gens = 0
 
-        for generation_idx in range(self._max_generations):
-            current_best_individual = self._get_best_individual(population)
+        while True:
+            population_best_individual = self._get_population_best_individual(
+                population)
+            population_avg_fitness = self._get_population_avg_fitness(
+                population)
 
             # Обновление лучшего решения
-            if current_best_individual.fitness > best_individual.fitness:
-                best_individual = current_best_individual
+            if population_best_individual.fitness > best_individual.fitness:
+                best_individual = population_best_individual
                 stagnant_gens = 0
             else:
                 stagnant_gens += 1
 
+            population_snapshot = Snapshot(
+                generation_idx=generation_idx,
+                best_individual=best_individual,
+                population=population,
+                population_avg_fitness=population_avg_fitness,
+                stagnant_gens=stagnant_gens)
+
             # Сохраняем снапшот, если время пришло
             if generation_idx % self._snapshot_interval == 0:
-                snapshots.append(
-                    Snapshot(generation_idx, best_individual, population))
+                snapshots.append(population_snapshot)
 
-            # Проверка стагнации
-            if stagnant_gens >= self._stagnation_limit:
-                if snapshots[-1].generation_idx != generation_idx:
-                    snapshots.append(
-                        Snapshot(generation_idx, best_individual, population))
+            # Проверка условия остановки:
+            for termination in self._terminationList:
+                if termination.should_terminate(population_snapshot):
+                    snapshots.append(population_snapshot)
+                    print(termination.get_termination_text(population_snapshot))
+                    return best_individual, snapshots
 
-                print(
-                    f"Остановка: нет улучшения {self._stagnation_limit} поколений (поколение {generation_idx})")
-                break
-
-            population = self._form_next_population(population)
-
-        else:
-            if snapshots[-1].generation_idx != self._max_generations:
-                snapshots.append(
-                    Snapshot(self._max_generations, best_individual, population))
-            print(
-                f"Достигнуто максимальное число поколений ({self._max_generations})")
-
-        return best_individual, snapshots
+            population = self._form_next_population(population_snapshot)
+            generation_idx += 1

@@ -37,9 +37,22 @@ class SelectionStrategy(ABC):
         pass
 
 
-class LocalSearchStrategy(ABC):
-    """Локальный поиск: улучшает особь и возвращает улучшенную."""
+class ElitismStrategy(ABC):
 
     @abstractmethod
-    def improve(self, chromosome: TChromosome) -> TChromosome:
+    def select_elites(self, population_snapshot: Snapshot) -> List[Individual]:
+        """Выбирает элитных особей из поколения и возвращает их."""
+        pass
+
+
+class TerminationStrategy(ABC):
+
+    @abstractmethod
+    def should_terminate(self, population_snapshot: Snapshot) -> bool:
+        """Определяет, следует ли остановить алгоритм."""
+        pass
+
+    @abstractmethod
+    def get_termination_text(self, population_snapshot: Snapshot) -> str:
+        """Возвращает текст, который нужно вывести при остановке."""
         pass
