@@ -31,7 +31,7 @@ if __name__ == "__main__":
         crossover=OrderCrossover(0.7),
         mutation=InversionMutation(0.1),
         elitism=TopNElitism(3),
-        terminationList=[
+        termination_list=[
             StagnationTermination(50),
             MaxGenerationsTermination(10000)
         ],

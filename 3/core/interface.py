@@ -8,7 +8,7 @@ from shared.types import TChromosome
 class GeneticAlgorithmStrategy(ABC):
 
     @abstractmethod
-    def run(self, initial_chromosomes: List[TChromosome]) -> Tuple[Individual, List[Snapshot]]:
+    def run(self, initial_data: List[TChromosome] | Snapshot, extra_terminations: List[TerminationStrategy] | None = None) -> Tuple[Individual, List[Snapshot]]:
         """Организует выполнение генетического алгоритма."""
         pass
 

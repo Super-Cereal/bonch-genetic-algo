@@ -53,7 +53,7 @@ if __name__ == "__main__":
         crossover=SinglePointCrossover(0.8),
         mutation=BitFlipMutation(0.1),
         elitism=TopNElitism(0),
-        terminationList=[
+        termination_list=[
             StagnationTermination(30),
             MaxGenerationsTermination(1000)
         ],
