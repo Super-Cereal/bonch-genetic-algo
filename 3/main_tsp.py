@@ -13,6 +13,14 @@ from resolvers.tsp.tsp import generate_cities, generate_1line_cities, total_dist
 from visualization.tsp_plotter import TspPlotter
 
 
+class TspFitness:
+    def __init__(self, cities):
+        self.cities = cities
+
+    def __call__(self, chromosome):
+        return -total_distance(chromosome, self.cities)
+
+
 if __name__ == "__main__":
     seed = 0
     random.seed(seed)
@@ -29,7 +37,7 @@ if __name__ == "__main__":
     ]
 
     ga = GeneticAlgorithm(
-        fitness=lambda chromosome: -total_distance(chromosome, cities),
+        fitness=TspFitness(cities),
         selection=TournamentSelection(),
         crossover=OrderCrossover(0.7),
         mutation=InversionMutation(0.1),
@@ -39,12 +47,14 @@ if __name__ == "__main__":
     )
 
     start_time = time.perf_counter()
-    best_individual, snapshots = ga.run_islands(initial_population, migration=RingMigration(0.1), migration_interval=30, migration_count=5, seed=seed)[0]
-    work_time = time.perf_counter() - start_time
+    results = ga.run_islands(initial_population, migration=RingMigration(0.1), migration_interval=200, migration_count=15, seed=seed)
 
-    print(f"Время работы алгоритма: {work_time:.2f} с")
-    print(f"Длина лучшего маршрута: {-best_individual.fitness:.2f}")
-    print(f"Лучший маршрут: {best_individual.chromosome}")
+    for best_individual, snapshots in results:
+        work_time = time.perf_counter() - start_time
 
-    plotter = TspPlotter(cities)
-    plotter.plot(snapshots)
+        print(f"Время работы алгоритма: {work_time:.2f} с")
+        print(f"Длина лучшего маршрута: {-best_individual.fitness:.2f}")
+        print(f"Лучший маршрут: {best_individual.chromosome}")
+
+        plotter = TspPlotter(cities)
+        plotter.plot(snapshots)

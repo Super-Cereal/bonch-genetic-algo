@@ -10,4 +10,5 @@ class GenerationsCountTermination(TerminationStrategy):
         return population_snapshot.generation_idx - self.start_generation_idx + 1 >= self.generations_count
 
     def get_termination_text(self, population_snapshot):
+        return None
         return f"Прошло заданное число поколений ({self.generations_count})"

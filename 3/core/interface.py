@@ -45,7 +45,7 @@ class TerminationStrategy(ABC):
         pass
 
     @abstractmethod
-    def get_termination_text(self, population_snapshot: Snapshot) -> str:
+    def get_termination_text(self, population_snapshot: Snapshot) -> str | None:
         """Возвращает текст, который нужно вывести при остановке."""
         pass
 

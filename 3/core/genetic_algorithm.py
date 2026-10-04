@@ -86,7 +86,7 @@ class GeneticAlgorithm:
         ]
 
         results = [
-            GA.run(chromosomes, [GenerationsCountTermination(0)])
+            GA.run(chromosomes, [GenerationsCountTermination(1)])
             for GA, chromosomes in zip(GAs, initial_chromosomes)
         ]
         snapshots = [result[1][-1] for result in results]
@@ -103,8 +103,8 @@ class GeneticAlgorithm:
                 snapshots = [result[1][-1] for result in results]
 
                 if step % 5 == 0:
-                    global_best_fit, _ = max(results, key=lambda result: result[0].fitness)
-                    per_island = ", ".join(f"{result[0]:.3f}" for result in results)
+                    global_best_fit = max(result[0].fitness for result in results)
+                    per_island = ", ".join(f"{result[0].fitness:.3f}" for result in results)
                     print(f"[step {step:3d}] global={global_best_fit:.4f}  islands=[{per_island}]")
 
                 snapshots = migration.migration(snapshots)
@@ -146,7 +146,8 @@ class GeneticAlgorithm:
             for termination in termination_list:
                 if termination.should_terminate(population_snapshot):
                     snapshots.append(population_snapshot)
-                    print(termination.get_termination_text(population_snapshot))
+                    text = termination.get_termination_text(population_snapshot)
+                    if text: print(text)
                     return best_individual, snapshots
 
             generation_idx += 1
