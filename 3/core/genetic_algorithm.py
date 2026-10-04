@@ -1,17 +1,17 @@
+import random
 from typing import Callable, List
-import math
-
+from concurrent.futures import ProcessPoolExecutor
 
 from core.interface import \
-    GeneticAlgorithmStrategy, SelectionStrategy, \
-    CrossoverStrategy, MutationStrategy, \
-    ElitismStrategy, TerminationStrategy
+    SelectionStrategy, CrossoverStrategy, \
+    MutationStrategy, ElitismStrategy, \
+    TerminationStrategy, MigrationStrategy
 from operators.termination.generations_count_termination import GenerationsCountTermination
 from shared.dataclasses import Individual, Snapshot
 from shared.types import TChromosome, TFitnessFnResult
 
 
-class GeneticAlgorithm(GeneticAlgorithmStrategy):
+class GeneticAlgorithm:
     def __init__(self,
                  fitness: Callable[[TChromosome], TFitnessFnResult],
                  selection: SelectionStrategy,
@@ -19,7 +19,7 @@ class GeneticAlgorithm(GeneticAlgorithmStrategy):
                  mutation: MutationStrategy,
                  elitism: ElitismStrategy,
                  termination_list: List[TerminationStrategy],
-                 snapshot_interval: int):
+                 snapshot_interval: int = 25):
         self._fitness = fitness
         self._selection = selection
         self._crossover = crossover
@@ -62,15 +62,18 @@ class GeneticAlgorithm(GeneticAlgorithmStrategy):
         '''Среднее значение фитнеса в поколении'''
         return sum(idv.fitness for idv in population) / len(population)
 
-    def run_islands(self, initial_chromosomes: List[TChromosome], islands: bool | int = False):
-        island_size = len(initial_chromosomes) // islands
-        islands_count = math.ceil(len(initial_chromosomes) / island_size)
+    def run_islands(self,
+                    initial_chromosomes: List[List[TChromosome]],
+                    migration: MigrationStrategy,
+                    migration_interval: int,
+                    migration_count: int,
+                    seed: int):
+        assert len(initial_chromosomes) <= 3
+        assert migration_interval >= 1
 
-        populations = [
-            self._form_population(initial_chromosomes[island_idx * island_size:island_idx * island_size + island_size])
-            for island_idx in range(0, islands_count)
-        ]
+        random.seed(seed)
 
+        islands_count = len(initial_chromosomes)
         GAs = [
             GeneticAlgorithm(self._fitness,
                              self._selection,
@@ -78,14 +81,39 @@ class GeneticAlgorithm(GeneticAlgorithmStrategy):
                              self._mutation,
                              self._elitism,
                              self._termination_list,
-                             self._snapshot_interval)
-            for island_idx in range(0, islands_count)
+                             snapshot_interval=9999)
+            for _ in range(0, islands_count)
         ]
 
-        for population, GA in zip(populations, GAs):
-            pass
+        results = [
+            GA.run(chromosomes, [GenerationsCountTermination(0)])
+            for GA, chromosomes in zip(GAs, initial_chromosomes)
+        ]
+        snapshots = [result[1][-1] for result in results]
 
-    def run(self, initial_data: List[TChromosome] | Snapshot, extra_terminations: List[TerminationStrategy] | None = None):
+        with ProcessPoolExecutor(max_workers=islands_count) as ex:
+            for step in range(migration_count):
+                seeds = [random.randint(0, 2**31 - 1) for _ in range(islands_count)]
+                futures = [
+                    ex.submit(GAs[i].run, snapshots[i], [GenerationsCountTermination(
+                        migration_interval, snapshots[i].generation_idx)], seeds[i])
+                    for i in range(islands_count)
+                ]
+                results = [f.result() for f in futures]
+                snapshots = [result[1][-1] for result in results]
+
+                if step % 5 == 0:
+                    global_best_fit, _ = max(results, key=lambda result: result[0].fitness)
+                    per_island = ", ".join(f"{result[0]:.3f}" for result in results)
+                    print(f"[step {step:3d}] global={global_best_fit:.4f}  islands=[{per_island}]")
+
+                snapshots = migration.migration(snapshots)
+
+        return results
+
+    def run(self, initial_data: List[TChromosome] | Snapshot, extra_terminations: List[TerminationStrategy] | None = None, seed: int = 0):
+        random.seed(seed)
+
         if type(initial_data) == list:
             generation_idx = 0
             stagnant_gens = 0

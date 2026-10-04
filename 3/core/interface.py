@@ -5,14 +5,6 @@ from shared.dataclasses import Individual, Snapshot
 from shared.types import TChromosome
 
 
-class GeneticAlgorithmStrategy(ABC):
-
-    @abstractmethod
-    def run(self, initial_data: List[TChromosome] | Snapshot, extra_terminations: List[TerminationStrategy] | None = None) -> Tuple[Individual, List[Snapshot]]:
-        """Организует выполнение генетического алгоритма."""
-        pass
-
-
 class CrossoverStrategy(ABC):
 
     @abstractmethod
@@ -55,4 +47,12 @@ class TerminationStrategy(ABC):
     @abstractmethod
     def get_termination_text(self, population_snapshot: Snapshot) -> str:
         """Возвращает текст, который нужно вывести при остановке."""
+        pass
+
+
+class MigrationStrategy(ABC):
+
+    @abstractmethod
+    def migration(self, snapshots: List[Snapshot]) -> List[Snapshot]:
+        """Производит миграцию между островами."""
         pass

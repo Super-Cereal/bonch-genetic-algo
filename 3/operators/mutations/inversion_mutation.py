@@ -1,7 +1,5 @@
 import random
 
-from typing import List
-
 from core.interface import MutationStrategy
 
 
