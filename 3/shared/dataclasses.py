@@ -15,7 +15,7 @@ class Individual():
 class Snapshot():
     """Хранит состояние популяции в определённом поколении."""
     generation_idx: int
+    stagnant_gens: int
     best_individual: Individual
     population: List[Individual]
     avg_fitness: TFitnessFnResult
-    stagnant_gens: int

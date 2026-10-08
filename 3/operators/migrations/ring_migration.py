@@ -28,10 +28,10 @@ class RingMigration(MigrationStrategy):
 
             new_snapshots.append(Snapshot(
                 snapshot.generation_idx,
+                snapshot.stagnant_gens,
                 snapshot.best_individual,
                 new_population,
-                snapshot.avg_fitness,
-                snapshot.stagnant_gens))
+                snapshot.avg_fitness))
 
             incoming = [snapshot.population[idx] for idx in outgoing_idx]
 

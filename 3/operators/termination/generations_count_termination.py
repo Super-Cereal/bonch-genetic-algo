@@ -6,6 +6,9 @@ class GenerationsCountTermination(TerminationStrategy):
         self.generations_count = generations_count
         self.start_generation_idx = start_generation_idx
 
+    def clone(self):
+        return GenerationsCountTermination(self.generations_count, self.start_generation_idx)
+
     def should_terminate(self, population_snapshot):
         return population_snapshot.generation_idx - self.start_generation_idx + 1 >= self.generations_count
 

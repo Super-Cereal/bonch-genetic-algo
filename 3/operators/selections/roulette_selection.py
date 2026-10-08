@@ -4,6 +4,9 @@ from core.interface import SelectionStrategy
 
 
 class RouletteSelection(SelectionStrategy):
+    def clone(self):
+        return RouletteSelection()
+
     def select(self, population):
         fitnesses = [idv.fitness for idv in population]
         min_fitness = min(fitnesses)

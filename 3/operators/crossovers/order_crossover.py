@@ -16,6 +16,9 @@ class OrderCrossover(CrossoverStrategy):
     def __init__(self, crossover_rate: float):
         self.crossover_rate = crossover_rate
 
+    def clone(self):
+        return OrderCrossover(self.crossover_rate)
+
     def crossover(self, chromosome1, chromosome2):
         if random.random() < self.crossover_rate:
             return self._cross(chromosome1, chromosome2), self._cross(chromosome2, chromosome1)

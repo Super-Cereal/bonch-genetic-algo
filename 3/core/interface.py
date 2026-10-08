@@ -12,12 +12,22 @@ class CrossoverStrategy(ABC):
         """Скрещивает двух родителей и возвращает двух потомков."""
         pass
 
+    @abstractmethod
+    def clone(self) -> "CrossoverStrategy":
+        """Возвращает копию стратегии с теми же параметрами и сброшенным состоянием (паттерн Prototype)."""
+        pass
+
 
 class MutationStrategy(ABC):
 
     @abstractmethod
     def mutate(self, chromosome: TChromosome) -> TChromosome:
         """Мутирует хромосому и возвращает новую."""
+        pass
+
+    @abstractmethod
+    def clone(self) -> "MutationStrategy":
+        """Возвращает копию стратегии с теми же параметрами и сброшенным состоянием (паттерн Prototype)."""
         pass
 
 
@@ -28,12 +38,22 @@ class SelectionStrategy(ABC):
         """Выбирает одну особь из популяции."""
         pass
 
+    @abstractmethod
+    def clone(self) -> "SelectionStrategy":
+        """Возвращает копию стратегии с теми же параметрами и сброшенным состоянием (паттерн Prototype)."""
+        pass
+
 
 class ElitismStrategy(ABC):
 
     @abstractmethod
     def select_elites(self, population_snapshot: Snapshot) -> List[Individual]:
         """Выбирает элитных особей из поколения и возвращает их."""
+        pass
+
+    @abstractmethod
+    def clone(self) -> "ElitismStrategy":
+        """Возвращает копию стратегии с теми же параметрами и сброшенным состоянием (паттерн Prototype)."""
         pass
 
 
@@ -47,6 +67,24 @@ class TerminationStrategy(ABC):
     @abstractmethod
     def get_termination_text(self, population_snapshot: Snapshot) -> str | None:
         """Возвращает текст, который нужно вывести при остановке."""
+        pass
+
+    @abstractmethod
+    def clone(self) -> "TerminationStrategy":
+        """Возвращает копию стратегии с теми же параметрами и сброшенным состоянием (паттерн Prototype)."""
+        pass
+
+
+class IslandTerminationStrategy(ABC):
+
+    @abstractmethod
+    def should_terminate(self, snapshots: List[Snapshot], step_idx: int) -> bool:
+        """Определяет, следует ли остановить островную модель после шага миграции."""
+        pass
+
+    @abstractmethod
+    def get_termination_text(self, snapshots: List[Snapshot], step_idx: int) -> str | None:
+        """Возвращает текст, который нужно вывести при остановке островной модели."""
         pass
 
 
