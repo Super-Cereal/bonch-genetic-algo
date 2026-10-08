@@ -9,6 +9,8 @@ from operators.migrations.ring_migration import RingMigration
 from operators.elitism.top_n_elitism import TopNElitism
 from operators.termination.stagnation_termination import StagnationTermination
 from operators.termination.max_generations_termination import MaxGenerationsTermination
+from operators.termination.island_terminations.max_island_generations import MaxIslandGenerationsTermination
+from operators.termination.island_terminations.island_stagnation_termination import IslandStagnationTermination
 from resolvers.tsp.tsp import generate_cities, generate_1line_cities, total_distance
 from visualization.tsp_plotter import TspPlotter
 
@@ -34,6 +36,13 @@ if __name__ == "__main__":
         [random.sample(range(cities_count), cities_count) for _ in range(pop_size)],
         [random.sample(range(cities_count), cities_count) for _ in range(pop_size)],
         [random.sample(range(cities_count), cities_count) for _ in range(pop_size)],
+        [random.sample(range(cities_count), cities_count) for _ in range(pop_size)],
+        [random.sample(range(cities_count), cities_count) for _ in range(pop_size)],
+        [random.sample(range(cities_count), cities_count) for _ in range(pop_size)],
+        [random.sample(range(cities_count), cities_count) for _ in range(pop_size)],
+        [random.sample(range(cities_count), cities_count) for _ in range(pop_size)],
+        [random.sample(range(cities_count), cities_count) for _ in range(pop_size)],
+        [random.sample(range(cities_count), cities_count) for _ in range(pop_size)],
     ]
 
     ga = GeneticAlgorithm(
@@ -41,20 +50,29 @@ if __name__ == "__main__":
         selection=TournamentSelection(),
         crossover=OrderCrossover(0.7),
         mutation=InversionMutation(0.1),
-        elitism=TopNElitism(3),
-        termination_list=[],
+        elitism=TopNElitism(10),
+        termination_list=[StagnationTermination(50, None)],
         snapshot_interval=100,
     )
 
     start_time = time.perf_counter()
-    results = ga.run_islands(initial_population, migration=RingMigration(0.1), migration_interval=200, migration_count=15, seed=seed)
+    best_island, islands = ga.run_islands(initial_population, migration=RingMigration(0.3), migration_interval=200,
+                                          island_terminations=[IslandStagnationTermination(2),
+                                                               MaxIslandGenerationsTermination(3000)], seed=seed)
+    work_time = time.perf_counter() - start_time
 
-    for best_individual, snapshots in results:
-        work_time = time.perf_counter() - start_time
+    best_individual, snapshots = best_island
+    print(f"Время работы алгоритма: {work_time:.2f} с")
+    print(f"Длина лучшего маршрута: {-best_individual.fitness:.2f}")
+    print(f"Лучший маршрут: {best_individual.chromosome}")
 
-        print(f"Время работы алгоритма: {work_time:.2f} с")
-        print(f"Длина лучшего маршрута: {-best_individual.fitness:.2f}")
-        print(f"Лучший маршрут: {best_individual.chromosome}")
+    plotter = TspPlotter(cities)
+    plotter.plot(snapshots)
 
-        plotter = TspPlotter(cities)
-        plotter.plot(snapshots)
+    # for best_individual, snapshots in islands:
+    #     print(f"Время работы алгоритма: {work_time:.2f} с")
+    #     print(f"Длина лучшего маршрута: {-best_individual.fitness:.2f}")
+    #     print(f"Лучший маршрут: {best_individual.chromosome}")
+
+    #     plotter = TspPlotter(cities)
+    #     plotter.plot(snapshots)
