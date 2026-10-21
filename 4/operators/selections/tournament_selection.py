@@ -1,6 +1,7 @@
-import random
+import numpy as np
 
 from core.interface import SelectionStrategy
+from shared.dataclasses import Population
 
 
 class TournamentSelection(SelectionStrategy):
@@ -10,7 +11,14 @@ class TournamentSelection(SelectionStrategy):
     def clone(self):
         return TournamentSelection(self.tournament_size)
 
-    def select(self, population):
-        participants = random.sample(population, self.tournament_size)
+    def select(self, population: Population) -> int:
+        return int(self.select_many(population, 1)[0])
 
-        return max(participants, key=lambda idv: idv.fitness)
+    def select_many(self, population: Population, count: int) -> np.ndarray:
+        fitnesses = population.fitnesses
+        participants = np.random.randint(0, len(population),
+                                         size=(count, self.tournament_size))
+        winners = participants[np.arange(count),
+                               fitnesses[participants].argmax(axis=1)]
+
+        return winners

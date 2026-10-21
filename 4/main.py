@@ -1,5 +1,3 @@
-from typing import List
-
 import random
 import numpy as np
 
@@ -19,16 +17,19 @@ from visualization.multi_variable_plotter_2d import MultiVariablePlotter2d
 
 if __name__ == "__main__":
     random.seed(0)
+    np.random.seed(0)
 
     def o1(x: float) -> float: return (1.85 - x) * np.cos(3.5 * x - 0.5)
     def o2(x: float) -> float: return x**2 * 5 * x + 3
 
-    def t1(x: List[float]) -> float:
-        return ((1 - x[0])**2 + 100 * (x[1] - x[0]**2)**2)
+    def t1(x) -> np.ndarray:
+        x = np.asarray(x)
+        return ((1 - x[..., 0])**2 + 100 * (x[..., 1] - x[..., 0]**2)**2)
 
     # 5
-    def t2(x: List[float]) -> float:
-        return -(x[0] - 2)**2 - (x[1] + 1)**2 + 5
+    def t2(x) -> np.ndarray:
+        x = np.asarray(x)
+        return -(x[..., 0] - 2)**2 - (x[..., 1] + 1)**2 + 5
 
     fitness = t2
     variables_count = 2
@@ -36,9 +37,8 @@ if __name__ == "__main__":
 
     chrom_len = 15
     pop_size = 40
-    initial_population = [
-        [random.randint(0, 1) for _ in range(chrom_len)] for _ in range(pop_size)
-    ]
+    initial_population = np.random.randint(
+        0, 2, size=(pop_size, chrom_len))
 
     borders = [(-10.0, 10.0), (-10.0, 10.0)]
     decoder = MultiVariableBinaryDecoder(
@@ -48,7 +48,7 @@ if __name__ == "__main__":
     # decoder = BinaryDecoder(borders[0])
 
     ga = GeneticAlgorithm(
-        fitness=lambda chromosome: fitness(decoder.decode(chromosome)),
+        fitness=lambda chromosomes: fitness(decoder.decode_many(chromosomes)),
         selection=TournamentSelection(2),
         crossover=SinglePointCrossover(0.8),
         mutation=BitFlipMutation(0.1),
@@ -63,12 +63,15 @@ if __name__ == "__main__":
     best_individual, snapshots = ga.run(initial_population)
 
     best_x = decoder.decode(best_individual.chromosome)
-    print(f"Лучшее решение: x = {best_x}, f(x) = {best_individual.fitness}")
+    print(f"Лучшее решение: x = {best_x.tolist()}, f(x) = {best_individual.fitness}")
 
     # plotter = Plotter2d(o1, borders[0], decode=BinaryDecoder(chrom_len, borders[0]).decode)
 
+    def scalar_fitness(values: list[float]) -> float:
+        return float(fitness(np.asarray(values)))
+
     plotter = MultiVariablePlotter2d(
-        fitness, decoder, borders,
+        scalar_fitness, decoder, borders,
         variable_idx=plotter_variable_idx,
         variables_fixed_values=[-1.0, -1.0])
     plotter.plot(snapshots)

@@ -1,5 +1,9 @@
 from typing import List, Tuple
 
+import numpy as np
+
+from shared.types import TChromosome
+
 
 class MultiVariableBinaryDecoder():
 
@@ -9,21 +13,21 @@ class MultiVariableBinaryDecoder():
         variables_count – количество переменных
         """
         self.borders = borders
-
         self.variables_count = variables_count
 
-    def decode(self, chromosome: List[int]) -> List[float]:
-        segment_len = len(chromosome) // self.variables_count
-        variables: List[float] = []
+        self._left = np.array([border[0] for border in borders], dtype=float)
+        self._right = np.array([border[1] for border in borders], dtype=float)
 
-        for i in range(self.variables_count):
-            segment = chromosome[(i * segment_len):
-                                 ((i + 1) * segment_len)]
+    def decode_many(self, chromosomes) -> np.ndarray:
+        bits = np.atleast_2d(np.asarray(chromosomes, dtype=np.int64))
+        segment_len = bits.shape[1] // self.variables_count
+        bits = bits[:, :self.variables_count * segment_len]
+        segments = bits.reshape(len(bits), self.variables_count, segment_len)
 
-            int_val = int(''.join(map(str, segment)), 2)
-            left, right = self.borders[i]
+        weights = 1 << np.arange(segment_len - 1, -1, -1, dtype=np.int64)
+        raw = segments @ weights
 
-            variable = left + (int_val / 2**segment_len) * (right - left)
-            variables.append(variable)
+        return self._left + (raw / 2 ** segment_len) * (self._right - self._left)
 
-        return variables
+    def decode(self, chromosome: TChromosome) -> np.ndarray:
+        return self.decode_many(chromosome)[0]

@@ -2,36 +2,43 @@
 left to right direction
 
 class Individual {
-    +chromosome : List<int>
+    +chromosome : ndarray
     +fitness : float
+}
+
+class Population {
+    +chromosomes : ndarray
+    +fitnesses : ndarray
+    +__len__() : int
 }
 
 class Snapshot {
     +generation_idx : int
     +best_individual : Individual
-    +population : List<Individual>
+    +population : Population
     +avg_fitness : float
     +stagnant_gens : int
 }
 
 abstract class GeneticAlgorithmStrategy {
-    +run(initial_chromosomes: List<List<int>>) : Tuple<Individual, List<Snapshot>>
+    +run(initial_chromosomes: ndarray) : Tuple<Individual, List<Snapshot>>
 }
 
 abstract class CrossoverStrategy {
-    +crossover(chromosome1: List<int>, chromosome2: List<int>) : Tuple<List<int>, List<int>>
+    +crossover(chromosome1: ndarray, chromosome2: ndarray) : Tuple<ndarray, ndarray>
 }
 
 abstract class MutationStrategy {
-    +mutate(chromosome: List<int>) : List<int>
+    +mutate(chromosome: ndarray) : ndarray
 }
 
 abstract class SelectionStrategy {
-    +select(population: List<Individual>) : Individual
+    +select(population: Population) : int
+    +select_many(population: Population, count: int) : ndarray
 }
 
 abstract class ElitismStrategy {
-    +select_elites(population_snapshot: Snapshot) : List<Individual>
+    +select_elites(population: Population) : ndarray
 }
 
 abstract class TerminationStrategy {
@@ -51,11 +58,13 @@ GeneticAlgorithmStrategy ..> ElitismStrategy
 GeneticAlgorithmStrategy ..> TerminationStrategy
 
 GeneticAlgorithmStrategy ..> Individual
-SelectionStrategy ..> Individual
+GeneticAlgorithmStrategy ..> Population
 Snapshot ..> Individual
+Snapshot ..> Population
 
 GeneticAlgorithmStrategy ..> Snapshot
-ElitismStrategy ..> Snapshot
+SelectionStrategy ..> Population
+ElitismStrategy ..> Population
 TerminationStrategy ..> Snapshot
 Plotter ..> Snapshot
 

@@ -2,7 +2,7 @@ from core.interface import TerminationStrategy
 
 
 class StagnationTermination(TerminationStrategy):
-    def __init__(self, stagnation_limit: int, text: str | None):
+    def __init__(self, stagnation_limit: int, text: str | None = None):
         self.stagnation_limit = stagnation_limit
         self.text = text
 

@@ -1,42 +1,32 @@
-import random
-from typing import List, Tuple
+import numpy as np
 
 from shared.types import TChromosome
 
-Coordinate = float
-City = Tuple[Coordinate, Coordinate]
+Cities = np.ndarray
 
 
-def generate_cities(count: int, border: float) -> List[City]:
+def generate_cities(count: int, border: float) -> Cities:
     """Генерирует случайные координаты городов в квадрате [0, border]x[0, border]."""
-    cities: List[City] = []
-    for _ in range(count):
-        x = random.uniform(0.0, border)
-        y = random.uniform(0.0, border)
-        cities.append((x, y))
-    return cities
+    return np.random.uniform(0.0, border, size=(count, 2))
 
 
-def generate_1line_cities(count: int) -> List[City]:
+def generate_1line_cities(count: int) -> Cities:
     """Генерирует координаты городов на 1 линии."""
-    cities: List[City] = []
-    for i in range(count):
-        x = i
-        y = 0
-        cities.append((x, y))
-    return cities
+    return np.column_stack((
+        np.arange(count, dtype=float),
+        np.zeros(count, dtype=float)
+    ))
 
 
-def total_distance(route: TChromosome, cities: List[City]) -> float:
+def total_distance(route: TChromosome, cities: Cities) -> float:
     """Считает длину замкнутого маршрута."""
-    n = len(route)
-    if n < 2:
+    route_array = np.asarray(route, dtype=np.intp)
+    cities = np.asarray(cities, dtype=float)
+
+    if route_array.size < 2:
         return 0.0
 
-    distance = 0.0
-    for i in range(n):
-        x1, y1 = cities[route[i]]
-        x2, y2 = cities[route[(i + 1) % n]]
-        distance += ((x1 - x2) ** 2 + (y1 - y2) ** 2) ** 0.5
+    points = cities[route_array]
+    next_points = np.roll(points, -1, axis=0)
 
-    return distance
+    return float(np.sqrt(((points - next_points) ** 2).sum(axis=1)).sum())

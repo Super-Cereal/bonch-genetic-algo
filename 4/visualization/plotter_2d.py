@@ -5,6 +5,7 @@ from typing import Callable, List, Tuple
 
 from visualization.interface import Plotter
 from shared.dataclasses import Snapshot
+from shared.types import TChromosome
 
 
 class Plotter2d(Plotter):
@@ -12,7 +13,7 @@ class Plotter2d(Plotter):
             self,
             fitness: Callable[[float], float],
             borders: Tuple[float, float],
-            decode: Callable[[List[int]], float],
+            decode: Callable[[TChromosome], float],
             getCaption: Callable[[int, Snapshot], str] | None = None):
         self.fitness = fitness
         self.borders = borders
@@ -36,8 +37,10 @@ class Plotter2d(Plotter):
             ax.plot(x_line, y_line, color='blue',
                     linewidth=2, label='fitness(x)')
 
-            x_values = [self.decode(ind.chromosome) for ind in snap.population]
-            y_values = [ind.fitness for ind in snap.population]
+            population = snap.population
+            x_values = [self.decode(chromosome)
+                        for chromosome in population.chromosomes]
+            y_values = population.fitnesses
             ax.scatter(x_values, y_values,
                        color='red', zorder=5, label='Точки')
 

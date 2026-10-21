@@ -2,9 +2,10 @@ from typing import List
 
 import math
 import matplotlib.pyplot as plt
+import numpy as np
 
-from resolvers.tsp.tsp import City, total_distance
 from shared.dataclasses import Snapshot
+from shared.types import TChromosome
 from visualization.interface import Plotter
 
 
@@ -16,32 +17,32 @@ class TspPlotter(Plotter):
     Отдельным графиком — сходимость по всем поколениям.
     """
 
-    def __init__(self, cities: List[City]):
-        self.cities = cities
+    def __init__(self, cities):
+        self.cities = np.asarray(cities, dtype=float)
 
-    def _draw(self, ax, route: List[int]):
-        xs = [c[0] for c in self.cities]
-        ys = [c[1] for c in self.cities]
+    def _draw(self, ax, route: TChromosome):
+        xs = self.cities[:, 0]
+        ys = self.cities[:, 1]
+
+        route_array = np.asarray(route, dtype=np.intp)
 
         # все города — точки, маршрутные города пронумерованы
         ax.scatter(xs, ys, color='black', s=25, zorder=3)
-        ax.scatter([self.cities[i][0] for i in route],
-                   [self.cities[i][1] for i in route],
+        ax.scatter(self.cities[route_array, 0], self.cities[route_array, 1],
                    color='red', s=40, zorder=4)
 
         # замкнутый маршрут (возврат в первый город)
-        loop = route + [route[0]]
-        ax.plot([self.cities[i][0] for i in loop],
-                [self.cities[i][1] for i in loop],
+        loop = np.append(route_array, route_array[0])
+        ax.plot(self.cities[loop, 0], self.cities[loop, 1],
                 color='red', linewidth=1.5, zorder=2)
 
-        for idx, city_idx in enumerate(route):
+        for idx, city_idx in enumerate(route_array):
             x, y = self.cities[city_idx]
             ax.annotate(str(idx), (x, y), textcoords='offset points',
                         xytext=(4, 4), fontsize=7, color='darkred')
 
-        ax.set_xlim(min(xs) - 5, max(xs) + 5)
-        ax.set_ylim(min(ys) - 5, max(ys) + 5)
+        ax.set_xlim(xs.min() - 5, xs.max() + 5)
+        ax.set_ylim(ys.min() - 5, ys.max() + 5)
         ax.set_aspect('equal')
         ax.grid(True)
 
@@ -67,7 +68,7 @@ class TspPlotter(Plotter):
         for i, snap in enumerate(selected):
             ax = axes[i]
             best_route = snap.best_individual.chromosome
-            length = total_distance(best_route, self.cities)
+            length = -snap.best_individual.fitness
             self._draw(ax, best_route)
             ax.set_title(
                 f'Поколение {snap.generation_idx}\nДлина: {length:.2f}')
@@ -81,8 +82,7 @@ class TspPlotter(Plotter):
 
         # сходимость: длина лучшего маршрута по поколениям
         generations = [s.generation_idx for s in snapshots]
-        lengths = [total_distance(s.best_individual.chromosome, self.cities)
-                   for s in snapshots]
+        lengths = [-s.best_individual.fitness for s in snapshots]
         fig, ax = plt.subplots(figsize=(10, 6))
         ax.plot(generations, lengths, marker='o', linestyle='-', color='b')
         ax.set_xlabel('Поколение')

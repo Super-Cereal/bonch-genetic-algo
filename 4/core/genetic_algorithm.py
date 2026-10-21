@@ -1,7 +1,8 @@
 import random
 from typing import Callable, List
-from copy import copy
 from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
 
 from core.interface import \
     SelectionStrategy, CrossoverStrategy, \
@@ -9,13 +10,13 @@ from core.interface import \
     TerminationStrategy, MigrationStrategy, \
     IslandTerminationStrategy
 from operators.termination.generations_count_termination import GenerationsCountTermination
-from shared.dataclasses import Individual, Snapshot
-from shared.types import TChromosome, TFitnessFnResult
+from shared.dataclasses import Individual, Population, Snapshot
+from shared.types import TChromosome
 
 
 class GeneticAlgorithm:
     def __init__(self,
-                 fitness: Callable[[TChromosome], TFitnessFnResult],
+                 fitness: Callable[[np.ndarray], np.ndarray],
                  selection: SelectionStrategy,
                  crossover: CrossoverStrategy,
                  mutation: MutationStrategy,
@@ -30,42 +31,50 @@ class GeneticAlgorithm:
         self._termination_list = termination_list
         self._snapshot_interval = snapshot_interval
 
-    def _form_population(self, chromosomes: List[TChromosome]):
-        '''Формирование поколения – из хромосом делает обьекты с результатом функции'''
-        return [Individual(c, self._fitness(c)) for c in chromosomes]
+    def _form_population(self, chromosomes: np.ndarray) -> Population:
+        '''Формирование поколения: считает фитнес для всей матрицы хромосом.'''
+        chromosomes = np.asarray(chromosomes)
+        return Population(chromosomes, self._fitness(chromosomes))
 
-    def _form_next_population(self, population_snapshot: Snapshot):
-        '''Формирование следующего поколения'''
+    def _form_next_population(self,
+                              population_snapshot: Snapshot,
+                              chromosomes: np.ndarray) -> Population:
+        '''Формирование следующего поколения.
 
+        chromosomes — плотная матрица хромосом текущей популяции; она
+        позволяет не собирать numpy-массив из списков особей заново.
+        '''
         population = population_snapshot.population
-        elites = self._elitism.select_elites(population_snapshot)
-        next_chromosomes = [idv.chromosome for idv in elites]
+        elite_indices = self._elitism.select_elites(population)
+        needed = len(population) - len(elite_indices)
 
-        while len(next_chromosomes) < len(population):
-            parent1 = self._selection.select(population)
-            parent2 = self._selection.select(population)
+        if needed <= 0:
+            return self._form_population(chromosomes[elite_indices])
 
-            child1, child2 = self._crossover.crossover(
-                parent1.chromosome, parent2.chromosome)
-            child1 = self._mutation.mutate(child1)
-            child2 = self._mutation.mutate(child2)
+        # Родители выбираются пакетно, скрещивание и мутация — тоже пакетно.
+        parent_indices = self._selection.select_many(population, 2 * needed)
+        parent_chromosomes = chromosomes[parent_indices]
 
-            next_chromosomes.append(child1)
-            if len(next_chromosomes) < len(population):
-                next_chromosomes.append(child2)
+        child1, child2 = self._crossover.crossover_many(
+            parent_chromosomes[0::2], parent_chromosomes[1::2])
 
+        # Порядок потомков как при попарном обходе: child1, child2, child1, ...
+        children = np.stack((child1, child2), axis=1)
+        children = children.reshape(-1, children.shape[-1])[:needed]
+        children = np.asarray(self._mutation.mutate_many(children))
+
+        next_chromosomes = np.vstack((chromosomes[elite_indices], children))
         return self._form_population(next_chromosomes)
 
-    def _get_population_best_individual(self, population: List[Individual]):
+    def _get_population_best_individual(self, population: Population) -> Individual:
         '''Получить лучшего в поколении'''
-        return max(population, key=lambda idv: idv.fitness)
-
-    def _get_population_avg_fitness(self, population: List[Individual]):
-        '''Среднее значение фитнеса в поколении'''
-        return sum(idv.fitness for idv in population) / len(population)
+        best_idx = int(np.argmax(population.fitnesses))
+        return Individual(
+            population.chromosomes[best_idx].copy(),
+            float(population.fitnesses[best_idx]))
 
     def run_islands(self,
-                    initial_chromosomes: List[List[TChromosome]],
+                    initial_chromosomes: List[np.ndarray] | List[List[TChromosome]],
                     migration: MigrationStrategy,
                     migration_interval: int,
                     island_terminations: List[IslandTerminationStrategy],
@@ -74,6 +83,7 @@ class GeneticAlgorithm:
         assert migration_interval >= 1
 
         random.seed(seed)
+        np.random.seed(seed)
 
         islands_count = len(initial_chromosomes)
         GAs = [
@@ -123,43 +133,40 @@ class GeneticAlgorithm:
                 migration_idx += 1
 
     def run(self, 
-            initial_data: List[TChromosome] | List[Snapshot], 
+            initial_data: List[TChromosome] | List[Snapshot] | np.ndarray,
             extra_terminations: List[TerminationStrategy] | None = None, 
             seed: int = 0):
         assert len(initial_data) > 0
         random.seed(seed)
+        np.random.seed(seed)
 
         if isinstance(initial_data[0], Snapshot):
             last_snapshot: Snapshot = initial_data[-1]  # type: ignore
             generation_idx = last_snapshot.generation_idx
             stagnant_gens = 0
             population = last_snapshot.population
+            chromosomes = population.chromosomes
             best_individual = last_snapshot.best_individual
 
-            population_snapshot = Snapshot(
-                generation_idx=generation_idx,
-                stagnant_gens=stagnant_gens,
-                population=population,
-                best_individual=best_individual,
-                avg_fitness=self._get_population_avg_fitness(population)
-            )
             snapshots: List[Snapshot] = initial_data  # type: ignore
-        elif isinstance(initial_data[0], list):
+        else:
             generation_idx = 0
             stagnant_gens = 0
-            population = self._form_population(initial_data)  # type: ignore
+            # Копия отделяет популяцию от входных данных вызывающего кода.
+            chromosomes = np.array(initial_data, copy=True)
+            population = self._form_population(chromosomes)
             best_individual = self._get_population_best_individual(population)
 
-            population_snapshot = Snapshot(
-                generation_idx=generation_idx,
-                stagnant_gens=stagnant_gens,
-                population=population,
-                best_individual=best_individual,
-                avg_fitness=self._get_population_avg_fitness(population)
-            )
-            snapshots: List[Snapshot] = [population_snapshot]
-        else:
-            raise ValueError(initial_data)
+            snapshots: List[Snapshot] = []
+
+        population_snapshot = Snapshot(
+            generation_idx=generation_idx,
+            stagnant_gens=stagnant_gens,
+            population=population,
+            best_individual=best_individual
+        )
+        if not snapshots:
+            snapshots.append(population_snapshot)
 
         termination_list = self._termination_list if extra_terminations is None else \
             self._termination_list + extra_terminations
@@ -175,7 +182,9 @@ class GeneticAlgorithm:
                     return best_individual, snapshots
 
             generation_idx += 1
-            population = self._form_next_population(population_snapshot)
+            population = self._form_next_population(
+                population_snapshot, chromosomes)
+            chromosomes = population.chromosomes
             population_best_individual = self._get_population_best_individual(
                 population)
 
@@ -194,6 +203,5 @@ class GeneticAlgorithm:
                 generation_idx=generation_idx,
                 stagnant_gens=stagnant_gens,
                 population=population,
-                best_individual=best_individual,
-                avg_fitness=self._get_population_avg_fitness(population)
+                best_individual=best_individual
             )

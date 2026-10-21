@@ -1,7 +1,7 @@
-from typing import List
+import numpy as np
 
 from core.interface import ElitismStrategy
-from shared.dataclasses import Individual, Snapshot
+from shared.dataclasses import Population
 
 
 class TopNElitism(ElitismStrategy):
@@ -11,7 +11,6 @@ class TopNElitism(ElitismStrategy):
     def clone(self):
         return TopNElitism(self.elite_count)
 
-    def select_elites(self, population_snapshot: Snapshot) -> List[Individual]:
-        order = sorted(population_snapshot.population,
-                       key=lambda idv: idv.fitness, reverse=True)
-        return order[:self.elite_count]
+    def select_elites(self, population: Population) -> np.ndarray:
+        order = np.argsort(-population.fitnesses, kind='stable')[:self.elite_count]
+        return order

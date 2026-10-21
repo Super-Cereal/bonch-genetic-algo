@@ -4,6 +4,7 @@ from resolvers.binary_decoders.multi_variable_binary_decoder import MultiVariabl
 from visualization.interface import Plotter
 from visualization.plotter_2d import Plotter2d
 from shared.dataclasses import Snapshot
+from shared.types import TChromosome
 
 
 class MultiVariablePlotter2d(Plotter):
@@ -27,8 +28,8 @@ class MultiVariablePlotter2d(Plotter):
             [0.0] * len(borders)
 
     def plot(self, snapshots: List[Snapshot]):
-        def decode_1d(chromosome: List[int]) -> float:
-            return self.decoder.decode(chromosome)[self.variable_idx]
+        def decode_1d(chromosome: TChromosome) -> float:
+            return float(self.decoder.decode(chromosome)[self.variable_idx])
 
         def fitness_1d(x: float) -> float:
             args = self.variables_fixed_values.copy()

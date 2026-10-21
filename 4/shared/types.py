@@ -1,5 +1,5 @@
-from typing import List
+import numpy as np
 
 
-TChromosome = List[int]
+TChromosome = np.ndarray
 TFitnessFnResult = float
