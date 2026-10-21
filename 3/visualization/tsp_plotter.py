@@ -80,14 +80,14 @@ class TspPlotter(Plotter):
         plt.show()
 
         # сходимость: длина лучшего маршрута по поколениям
-        # generations = [s.generation_idx for s in snapshots]
-        # lengths = [total_distance(s.best_individual.chromosome, self.cities)
-        #            for s in snapshots]
-        # fig, ax = plt.subplots(figsize=(10, 6))
-        # ax.plot(generations, lengths, marker='o', linestyle='-', color='b')
-        # ax.set_xlabel('Поколение')
-        # ax.set_ylabel('Длина лучшего маршрута')
-        # ax.set_title('Сходимость генетического алгоритма (комивояжер)')
-        # ax.grid(True)
-        # plt.tight_layout()
-        # plt.show()
+        generations = [s.generation_idx for s in snapshots]
+        lengths = [total_distance(s.best_individual.chromosome, self.cities)
+                   for s in snapshots]
+        fig, ax = plt.subplots(figsize=(10, 6))
+        ax.plot(generations, lengths, marker='o', linestyle='-', color='b')
+        ax.set_xlabel('Поколение')
+        ax.set_ylabel('Длина лучшего маршрута')
+        ax.set_title('Сходимость генетического алгоритма (комивояжер)')
+        ax.grid(True)
+        plt.tight_layout()
+        plt.show()

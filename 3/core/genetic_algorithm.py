@@ -122,7 +122,10 @@ class GeneticAlgorithm:
 
                 migration_idx += 1
 
-    def run(self, initial_data: List[TChromosome] | List[Snapshot], extra_terminations: List[TerminationStrategy] | None = None, seed: int = 0):
+    def run(self, 
+            initial_data: List[TChromosome] | List[Snapshot], 
+            extra_terminations: List[TerminationStrategy] | None = None, 
+            seed: int = 0):
         assert len(initial_data) > 0
         random.seed(seed)
 

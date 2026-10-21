@@ -27,11 +27,11 @@ if __name__ == "__main__":
     seed = 0
     random.seed(seed)
 
-    cities_count = 100
+    cities_count = 500
     pop_size = 400
 
-    cities = generate_cities(cities_count, border=100)
-    # cities = generate_1line_cities(cities_count)
+    # cities = generate_cities(cities_count, border=100)
+    cities = generate_1line_cities(cities_count)
     initial_population = [
         [random.sample(range(cities_count), cities_count) for _ in range(pop_size)],
         [random.sample(range(cities_count), cities_count) for _ in range(pop_size)],
@@ -51,14 +51,14 @@ if __name__ == "__main__":
         crossover=OrderCrossover(0.7),
         mutation=InversionMutation(0.1),
         elitism=TopNElitism(10),
-        termination_list=[StagnationTermination(50, None)],
+        termination_list=[StagnationTermination(20, None)],
         snapshot_interval=100,
     )
 
     start_time = time.perf_counter()
-    best_island, islands = ga.run_islands(initial_population, migration=RingMigration(0.3), migration_interval=200,
+    best_island, islands = ga.run_islands(initial_population, migration=RingMigration(0.05), migration_interval=200,
                                           island_terminations=[IslandStagnationTermination(2),
-                                                               MaxIslandGenerationsTermination(3000)], seed=seed)
+                                                               MaxIslandGenerationsTermination(10000)], seed=seed)
     work_time = time.perf_counter() - start_time
 
     best_individual, snapshots = best_island

@@ -1,0 +1,62 @@
+@startuml
+left to right direction
+
+class Individual {
+    +chromosome : List<int>
+    +fitness : float
+}
+
+class Snapshot {
+    +generation_idx : int
+    +best_individual : Individual
+    +population : List<Individual>
+    +avg_fitness : float
+    +stagnant_gens : int
+}
+
+abstract class GeneticAlgorithmStrategy {
+    +run(initial_chromosomes: List<List<int>>) : Tuple<Individual, List<Snapshot>>
+}
+
+abstract class CrossoverStrategy {
+    +crossover(chromosome1: List<int>, chromosome2: List<int>) : Tuple<List<int>, List<int>>
+}
+
+abstract class MutationStrategy {
+    +mutate(chromosome: List<int>) : List<int>
+}
+
+abstract class SelectionStrategy {
+    +select(population: List<Individual>) : Individual
+}
+
+abstract class ElitismStrategy {
+    +select_elites(population_snapshot: Snapshot) : List<Individual>
+}
+
+abstract class TerminationStrategy {
+    +should_terminate(population_snapshot: Snapshot) : bool
+    +get_termination_text(population_snapshot: Snapshot) : str
+}
+
+abstract class Plotter {
+    +plot(snapshots: List<Snapshot>)
+}
+
+
+GeneticAlgorithmStrategy ..> CrossoverStrategy
+GeneticAlgorithmStrategy ..> MutationStrategy
+GeneticAlgorithmStrategy ..> SelectionStrategy
+GeneticAlgorithmStrategy ..> ElitismStrategy
+GeneticAlgorithmStrategy ..> TerminationStrategy
+
+GeneticAlgorithmStrategy ..> Individual
+SelectionStrategy ..> Individual
+Snapshot ..> Individual
+
+GeneticAlgorithmStrategy ..> Snapshot
+ElitismStrategy ..> Snapshot
+TerminationStrategy ..> Snapshot
+Plotter ..> Snapshot
+
+@enduml
