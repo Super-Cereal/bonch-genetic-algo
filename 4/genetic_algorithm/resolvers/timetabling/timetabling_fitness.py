@@ -22,18 +22,20 @@ class TimetablingFitness:
 
     fitness = -(hard_weight * жёсткие_нарушения + мягкие_штрафы)
 
-    Расписание строится на цикл числитель/знаменатель: еженедельное
-    занятие занимает слот в обеих неделях цикла, занятие раз в две
-    недели — только в своей. Накладки считаются по неделям цикла.
+    Ген — встреча (постоянное место занятия в сетке); у занятия их
+    столько, сколько нужно для его объёма в часах. Расписание строится на
+    цикл числитель/знаменатель: еженедельная встреча занимает слот в обеих
+    неделях цикла, встреча раз в две недели — только в своей. Накладки
+    считаются по неделям цикла.
 
     Жёсткие ограничения (расписание допустимо, только если их 0):
       * room_clashes        — два занятия в одной аудитории в одно время;
       * teacher_clashes     — преподаватель ведёт два занятия одновременно;
       * group_clashes       — у группы два занятия одновременно;
-      * room_capacity       — аудитория меньше, чем число студентов;
-      * room_type           — тип аудитории не подходит занятию;
-      * teacher_unavailable — занятие в день, когда преподаватель недоступен;
-      * term_shortfall      — в выбранный день недели за семестр набирается
+      * room_capacity       — аудитория меньше, чем число студентов (на встречу);
+      * room_type           — тип аудитории не подходит занятию (на встречу);
+      * teacher_unavailable — встреча в день, когда преподаватель недоступен;
+      * term_shortfall      — все встречи занятия вместе дают за семестр
                               меньше учебных дат, чем нужно пар (праздники,
                               начало/конец семестра посреди недели).
 
@@ -60,22 +62,28 @@ class TimetablingFitness:
         self.cycle_days = problem.cycle_weeks * problem.days_count
         self.slots_per_day = problem.slots_per_day
         self.groups_count = len(problem.groups)
-        self.class_range = np.arange(problem.classes_count)
+        self.meeting_range = np.arange(problem.meetings_count)
+        self.meeting_class = problem.meeting_class()
 
-        self.bad_capacity = ~problem.room_capacity_ok()
-        self.bad_type = ~problem.room_type_ok()
-        self.class_teacher = np.array([c.teacher for c in problem.classes], dtype=np.intp)
+        # Свойства занятия, развёрнутые на его встречи
+        self.bad_capacity = ~problem.room_capacity_ok()[self.meeting_class]
+        self.bad_type = ~problem.room_type_ok()[self.meeting_class]
+        class_teacher = np.array([c.teacher for c in problem.classes], dtype=np.intp)
+        self.meeting_teacher = class_teacher[self.meeting_class]
         self.teacher_unavailable_mask = problem.teacher_unavailable()
-        self.sessions = problem.class_sessions()
-        self.available = problem.available_sessions()
+        self.class_pairs = problem.class_pairs()
+        self.available = problem.available_dates()
+        # (встречи, занятия): суммирование дат встреч по занятиям одним умножением
+        self.meeting_to_class = np.zeros((problem.meetings_count, problem.classes_count), dtype=np.int64)
+        self.meeting_to_class[self.meeting_range, self.meeting_class] = 1
 
-        # Вхождения занятий в цикл (еженедельное — в каждую неделю цикла)
-        self.occ_class, self.occ_offset, self.occ_weekly = problem.occurrences()
-        self.occ_teacher = self.class_teacher[self.occ_class]
+        # Вхождения встреч в цикл (еженедельная — в каждую неделю цикла)
+        self.occ_meeting, self.occ_offset, self.occ_weekly = problem.occurrences()
+        self.occ_teacher = self.meeting_teacher[self.occ_meeting]
 
         # Пары (вхождение, группа): поточное занятие учитывается у каждой группы
-        pairs = [(o_idx, g_idx) for o_idx, c_idx in enumerate(self.occ_class)
-                 for g_idx in problem.classes[c_idx].groups]
+        pairs = [(o_idx, g_idx) for o_idx, m_idx in enumerate(self.occ_meeting)
+                 for g_idx in problem.classes[problem.meetings[m_idx].class_idx].groups]
         self.pair_occ = np.array([p[0] for p in pairs], dtype=np.intp)
         self.pair_group = np.array([p[1] for p in pairs], dtype=np.intp)
 
@@ -89,9 +97,11 @@ class TimetablingFitness:
 
         # Слот цикла каждого вхождения
         occ_slots = np.where(self.occ_weekly[None, :],
-                             week_slots[:, self.occ_class] + self.occ_offset[None, :],
-                             slots[:, self.occ_class])
-        occ_rooms = rooms[:, self.occ_class]
+                             week_slots[:, self.occ_meeting] + self.occ_offset[None, :],
+                             slots[:, self.occ_meeting])
+        occ_rooms = rooms[:, self.occ_meeting]
+        # Сколько учебных дат дают все встречи каждого занятия
+        class_dates = self.available[self.meeting_range[None, :], slots] @ self.meeting_to_class
         group_slots = occ_slots[:, self.pair_occ]
 
         result = {
@@ -100,13 +110,11 @@ class TimetablingFitness:
                 self.occ_teacher[None, :] * self.cycle_slots + occ_slots),
             "group_clashes": _count_clashes(
                 self.pair_group[None, :] * self.cycle_slots + group_slots),
-            "room_capacity": self.bad_capacity[self.class_range[None, :], rooms].sum(axis=1),
-            "room_type": self.bad_type[self.class_range[None, :], rooms].sum(axis=1),
+            "room_capacity": self.bad_capacity[self.meeting_range[None, :], rooms].sum(axis=1),
+            "room_type": self.bad_type[self.meeting_range[None, :], rooms].sum(axis=1),
             "teacher_unavailable": self.teacher_unavailable_mask[
-                self.class_teacher[None, :], week_slots].sum(axis=1),
-            "term_shortfall": np.clip(
-                self.sessions[None, :] - self.available[self.class_range[None, :], slots],
-                0, None).sum(axis=1),
+                self.meeting_teacher[None, :], week_slots].sum(axis=1),
+            "term_shortfall": np.clip(self.class_pairs[None, :] - class_dates, 0, None).sum(axis=1),
         }
 
         # Занятость групп: (особи, группы, дни цикла, пары)

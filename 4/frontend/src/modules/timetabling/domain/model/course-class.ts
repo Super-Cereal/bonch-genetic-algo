@@ -13,11 +13,12 @@ export interface CourseClassProps {
   teacherId: TeacherId
   /** Группы, посещающие занятие. Несколько групп — поточное занятие. */
   groupIds: ReadonlyArray<GroupId>
-  /** Сколько пар нужно провести за семестр (16 пар = 32 часа). */
-  sessions: number
+  /** Объём за семестр в академических часах (одна пара — 2 часа). */
+  hours: number
 }
 
-export const MAX_SESSIONS = 210
+export const ACADEMIC_HOURS_PER_PAIR = 2
+export const MAX_HOURS = 1000
 
 /** Занятие, которому нужно назначить время и аудиторию. */
 export class CourseClass {
@@ -27,7 +28,7 @@ export class CourseClass {
     readonly kind: ClassKind,
     readonly teacherId: TeacherId,
     readonly groupIds: ReadonlyArray<GroupId>,
-    readonly sessions: number,
+    readonly hours: number,
   ) {}
 
   static create(props: CourseClassProps, id: CourseClassId = newId<'CourseClass'>()): CourseClass {
@@ -36,10 +37,14 @@ export class CourseClass {
     const groupIds = [...new Set(props.groupIds)]
     ensure(groupIds.length > 0, `У занятия «${subject}» должна быть хотя бы одна группа`)
     ensure(
-      Number.isInteger(props.sessions) && props.sessions >= 1 && props.sessions <= MAX_SESSIONS,
-      `Число пар за семестр у «${subject}» должно быть целым от 1 до ${MAX_SESSIONS}`,
+      Number.isInteger(props.hours) && props.hours >= ACADEMIC_HOURS_PER_PAIR && props.hours <= MAX_HOURS,
+      `Объём «${subject}» должен быть целым числом часов от ${ACADEMIC_HOURS_PER_PAIR} до ${MAX_HOURS}`,
     )
-    return new CourseClass(id, subject, props.kind, props.teacherId, groupIds, props.sessions)
+    ensure(
+      props.hours % ACADEMIC_HOURS_PER_PAIR === 0,
+      `Объём «${subject}» должен быть чётным: пара — ${ACADEMIC_HOURS_PER_PAIR} академических часа`,
+    )
+    return new CourseClass(id, subject, props.kind, props.teacherId, groupIds, props.hours)
   }
 
   get props(): CourseClassProps {
@@ -48,8 +53,13 @@ export class CourseClass {
       kind: this.kind,
       teacherId: this.teacherId,
       groupIds: this.groupIds,
-      sessions: this.sessions,
+      hours: this.hours,
     }
+  }
+
+  /** Сколько пар нужно провести за семестр. */
+  get pairs(): number {
+    return this.hours / ACADEMIC_HOURS_PER_PAIR
   }
 
   update(patch: Partial<CourseClassProps>): CourseClass {

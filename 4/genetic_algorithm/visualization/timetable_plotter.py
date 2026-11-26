@@ -58,22 +58,22 @@ class TimetablePlotter(Plotter):
 
         for g_idx, group in enumerate(problem.groups):
             ax = axes[g_idx]
-            # Слот недели -> [(занятие, повторение)]
+            # Слот недели -> [(встреча, повторение)]
             cells: dict = {}
-            for c_idx, cls in enumerate(problem.classes):
-                if g_idx in cls.groups:
-                    week_slot = int(slots[c_idx]) % problem.slots_count
-                    recurrence = problem.recurrence(c_idx, int(slots[c_idx]))
-                    cells.setdefault(week_slot, []).append((c_idx, recurrence))
+            for m_idx, meeting in enumerate(problem.meetings):
+                if g_idx in problem.classes[meeting.class_idx].groups:
+                    week_slot = int(slots[m_idx]) % problem.slots_count
+                    recurrence = problem.recurrence(m_idx, int(slots[m_idx]))
+                    cells.setdefault(week_slot, []).append((m_idx, recurrence))
 
             for slot, entries in cells.items():
                 day, pair = divmod(slot, problem.slots_per_day)
-                for c_idx, recurrence in entries:
-                    # Накладка, если другое занятие идёт в ту же неделю цикла
-                    clash = any(other != c_idx and (
+                for m_idx, recurrence in entries:
+                    # Накладка, если другая встреча идёт в ту же неделю цикла
+                    clash = any(other != m_idx and (
                         RECURRENCE_WEEKLY in (recurrence, other_rec) or recurrence == other_rec)
                         for other, other_rec in entries)
-                    cls = problem.classes[c_idx]
+                    cls = problem.classes[problem.meetings[m_idx].class_idx]
                     color = CLASH_COLOR if clash else CLASS_COLORS[cls.class_type]
                     # Еженедельное — во всю ячейку, числитель — слева, знаменатель — справа
                     x, width = {RECURRENCE_WEEKLY: (day, 1.0), RECURRENCE_ODD: (day, 0.5),
@@ -82,7 +82,7 @@ class TimetablePlotter(Plotter):
                     suffix = f" {RECURRENCE_SHORT[recurrence]}" if recurrence != RECURRENCE_WEEKLY else ""
                     ax.text(x + width / 2, pair + 0.5,
                             f"{cls.subject}\n({CLASS_TYPE_SHORT[cls.class_type]}){suffix}"
-                            f"\nауд. {problem.rooms[rooms[c_idx]].name}",
+                            f"\nауд. {problem.rooms[rooms[m_idx]].name}",
                             ha='center', va='center', fontsize=5.5 if width < 1 else 6)
 
             ax.set_xlim(0, problem.days_count)

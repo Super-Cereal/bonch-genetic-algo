@@ -35,7 +35,7 @@ export const problemMapper = {
         type: c.kind,
         teacher: teacherIndex.get(c.teacherId)!,
         groups: c.groupIds.map((g) => groupIndex.get(g)!),
-        sessions: c.sessions,
+        hours: c.hours,
       })),
     }
   },
@@ -52,7 +52,7 @@ export const problemMapper = {
         kind: asClassKind(c.type),
         teacherId: at(teachers, c.teacher, 'преподаватель').id,
         groupIds: c.groups.map((g) => at(groups, g, 'группа').id),
-        sessions: c.sessions,
+        hours: c.hours,
       }),
     )
     return TimetablingProblem.create({

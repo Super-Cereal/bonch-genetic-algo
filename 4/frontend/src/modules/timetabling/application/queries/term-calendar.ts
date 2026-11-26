@@ -5,6 +5,7 @@ import type { Timetable } from '../../domain/model/timetable'
 import type { Perspective } from './schedule-grid'
 
 export interface CalendarSession {
+  key: string
   classId: CourseClassId
   pair: number
   time: string
@@ -48,12 +49,12 @@ export function buildTermCalendar(
   const { problem } = timetable
   const { term, week } = problem
 
-  const belongs = (cls: CourseClass): boolean => {
+  const classMatches = (cls: CourseClass): boolean => {
     switch (perspective) {
       case 'group':
         return cls.groupIds.some((g) => g === entityId)
       case 'room':
-        return timetable.assignmentOf(cls.id).roomId === entityId
+        return true // фильтруется по аудитории конкретной встречи ниже
       case 'teacher':
         return cls.teacherId === entityId
     }
@@ -62,22 +63,24 @@ export function buildTermCalendar(
   const byDate = new Map<IsoDate, Array<CalendarSession>>()
   let totalSessions = 0
   for (const cls of problem.classes) {
-    if (!belongs(cls)) continue
-    const a = timetable.assignmentOf(cls.id)
-    const total = cls.sessions
-    a.dates.forEach((date, i) => {
-      const list = byDate.get(date) ?? []
+    if (!classMatches(cls)) continue
+    const schedule = timetable.scheduleOf(cls.id)
+    schedule.sessions.forEach((session, i) => {
+      const meeting = schedule.meetings[session.meetingIndex]
+      if (perspective === 'room' && meeting.roomId !== entityId) return
+      const list = byDate.get(session.date) ?? []
       list.push({
+        key: `${cls.id}@${session.date}#${session.meetingIndex}`,
         classId: cls.id,
-        pair: a.slot.pair,
-        time: week.slotTimes[a.slot.pair],
+        pair: meeting.slot.pair,
+        time: week.slotTimes[meeting.slot.pair],
         subject: cls.subject,
         kind: cls.kind,
-        roomName: problem.room(a.roomId).name,
+        roomName: problem.room(meeting.roomId).name,
         number: i + 1,
-        total,
+        total: cls.pairs,
       })
-      byDate.set(date, list)
+      byDate.set(session.date, list)
       totalSessions++
     })
   }

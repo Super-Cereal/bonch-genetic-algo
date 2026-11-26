@@ -23,7 +23,7 @@ VIOLATION_NAMES = {
     "room_capacity": "Аудитория меньше численности потока/группы",
     "room_type": "Неподходящий тип аудитории",
     "teacher_unavailable": "Пара в нерабочий день преподавателя",
-    "term_shortfall": "Не хватает учебных дат в семестре",
+    "term_shortfall": "Не хватает учебных дат в семестре (пар)",
     "group_gaps": "«Окна» у групп",
     "group_overload": "Пары сверх лимита в день",
     "late_classes": "Пары на последнем слоте дня",
@@ -46,10 +46,10 @@ if __name__ == "__main__":
         selection=TournamentSelection(3),
         crossover=UniformCrossover(0.9),
         mutation=TimetableMutation(
-            mutation_rate=1.5 / problem.classes_count,  # ≈1.5 изменённых занятия на потомка
+            mutation_rate=1.5 / problem.meetings_count,  # ≈1.5 перенесённых встречи на потомка
             slots_count=problem.cycle_slots_count,
             rooms_count=problem.rooms_count,
-            allowed_rooms=problem.suitable_rooms()),
+            allowed_rooms=problem.meeting_suitable_rooms()),
         elitism=TopNElitism(5),
         termination_list=[
             StagnationTermination(200, ""),
@@ -58,7 +58,7 @@ if __name__ == "__main__":
         snapshot_interval=50,
     )
 
-    print(f"Занятий: {problem.classes_count}, групп: {len(problem.groups)}, "
+    print(f"Занятий: {problem.classes_count} (встреч в сетке: {problem.meetings_count}), групп: {len(problem.groups)}, "
           f"аудиторий: {problem.rooms_count}, слотов: {problem.slots_count} "
           f"({problem.days_count} дн. × {problem.slots_per_day} пар), "
           f"цикл: {problem.cycle_weeks} нед.")

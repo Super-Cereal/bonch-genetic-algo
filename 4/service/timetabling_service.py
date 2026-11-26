@@ -13,7 +13,8 @@ genetic_algorithm/resolvers/timetabling, запускает генетическ
       "groups":   [{"name": "ИВТ-21", "size": 25}],
       "teachers": [{"name": "Иванов И.И.", "unavailableDays": [0]}],
       "classes":  [{"subject": "Матанализ", "type": "lecture", "teacher": 0, "groups": [0, 1],
-                    "sessions": 16}]
+                    "hours": 32}]
+    hours — академических часов за семестр (пара = 2 часа).
     }
 """
 import random
@@ -31,7 +32,7 @@ from operators.selections.tournament_selection import TournamentSelection
 from operators.termination.max_generations_termination import MaxGenerationsTermination
 from operators.termination.stagnation_termination import StagnationTermination
 from resolvers.timetabling.timetabling import (
-    ROOM_TYPES_FOR_CLASS, CourseClass, Group, Room, Teacher, Term,
+    ACADEMIC_HOURS_PER_PAIR, ROOM_TYPES_FOR_CLASS, CourseClass, Group, Room, Teacher, Term,
     TimetablingProblem, generate_problem)
 from resolvers.timetabling.timetabling_fitness import TimetablingFitness
 
@@ -41,6 +42,8 @@ CLASS_TYPES = set(ROOM_TYPES_FOR_CLASS)
 
 MAX_CLASSES = 1000
 MAX_TERM_WEEKS = 30
+MAX_HOURS = 1000
+MAX_MEETINGS = 2000
 
 # Настройки алгоритма: значение по умолчанию и допустимый диапазон
 SETTINGS_SPEC = {
@@ -124,7 +127,7 @@ def problem_to_dto(problem: TimetablingProblem) -> Dict[str, Any]:
         "groups": [{"name": g.name, "size": g.size} for g in problem.groups],
         "teachers": [{"name": t.name, "unavailableDays": list(t.unavailable_days)} for t in problem.teachers],
         "classes": [{"subject": c.subject, "type": c.class_type, "teacher": c.teacher,
-                     "groups": list(c.groups), "sessions": c.sessions} for c in problem.classes],
+                     "groups": list(c.groups), "hours": c.hours} for c in problem.classes],
     }
 
 
@@ -176,12 +179,17 @@ def problem_from_dto(dto: Any) -> TimetablingProblem:
         _require(isinstance(class_groups, list) and len(class_groups) > 0 and all(
             isinstance(g, int) and 0 <= g < len(groups) for g in class_groups),
             f"{where}: список групп должен содержать индексы существующих групп")
-        sessions = _int(item, "sessions", where, 1, 7 * MAX_TERM_WEEKS)
+        hours = _int(item, "hours", where, 2, MAX_HOURS)
+        _require(hours % ACADEMIC_HOURS_PER_PAIR == 0,
+                 f"{where}: часов должно быть чётное число (пара — {ACADEMIC_HOURS_PER_PAIR} ак. часа)")
         classes.append(CourseClass(_str(item, "subject", where), class_type, teacher,
-                                   tuple(sorted(set(class_groups))), sessions))
+                                   tuple(sorted(set(class_groups))), hours))
     _require(0 < len(classes) <= MAX_CLASSES, f"Нужно от 1 до {MAX_CLASSES} занятий")
 
-    return TimetablingProblem(rooms, groups, teachers, classes, list(days), list(slot_times), term)
+    problem = TimetablingProblem(rooms, groups, teachers, classes, list(days), list(slot_times), term)
+    _require(problem.meetings_count <= MAX_MEETINGS,
+             f"Слишком большой объём: {problem.meetings_count} встреч в сетке (не больше {MAX_MEETINGS})")
+    return problem
 
 
 def settings_from_dto(dto: Any) -> Dict[str, Any]:
@@ -217,10 +225,10 @@ def solve(request: Any) -> Dict[str, Any]:
         selection=TournamentSelection(settings["tournamentSize"]),
         crossover=UniformCrossover(settings["crossoverRate"]),
         mutation=TimetableMutation(
-            mutation_rate=min(1.0, settings["mutationsPerChild"] / problem.classes_count),
+            mutation_rate=min(1.0, settings["mutationsPerChild"] / problem.meetings_count),
             slots_count=problem.cycle_slots_count,
             rooms_count=problem.rooms_count,
-            allowed_rooms=problem.suitable_rooms()),
+            allowed_rooms=problem.meeting_suitable_rooms()),
         elitism=TopNElitism(settings["eliteCount"]),
         termination_list=[
             StagnationTermination(settings["stagnationLimit"], None),
@@ -244,14 +252,19 @@ def solve(request: Any) -> Dict[str, Any]:
         convergence[snapshot.generation_idx] = -float(snapshot.best_individual.fitness) + 0.0
 
     return {
-        # slot — слот недели (день * пар_в_дне + пара); recurrence — weekly/odd/even
-        "assignments": [{
+        # Встречи — места занятий в сетке. slot — слот недели (день * пар_в_дне + пара),
+        # recurrence — weekly/odd/even
+        "meetings": [{
+            "class": meeting.class_idx,
             "slot": int(s) % problem.slots_count,
             "room": int(r),
-            "recurrence": entry["recurrence"],
-            "dates": [d.isoformat() for d in entry["dates"]],
+            "recurrence": problem.recurrence(m_idx, int(s)),
+        } for m_idx, (meeting, s, r) in enumerate(zip(problem.meetings, slots, rooms))],
+        # Для каждого занятия — пары в календаре (дата и встреча) и нехватка
+        "classes": [{
+            "sessions": [{"date": d.isoformat(), "meeting": m} for d, m in entry["sessions"]],
             "shortfall": entry["shortfall"],
-        } for s, r, entry in zip(slots, rooms, plan)],
+        } for entry in plan],
         "cycleWeeks": problem.cycle_weeks,
         "violations": violations,
         "hardViolations": sum(violations[name] for name in fitness.HARD),

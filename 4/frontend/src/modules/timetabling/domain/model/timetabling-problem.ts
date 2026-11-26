@@ -10,7 +10,7 @@ import type { CourseClassId, CourseClassProps } from './course-class'
 import type { GroupId, GroupProps } from './group'
 import type { RoomId, RoomProps } from './room'
 import type { TeacherId, TeacherProps } from './teacher'
-import type { Frequency } from './term'
+import type { MeetingPlan } from './term'
 
 interface ProblemParts {
   week: Week
@@ -114,23 +114,19 @@ export class TimetablingProblem {
     return this.rooms.filter((r) => r.canHost(cls.kind, size))
   }
 
-  /** Каждую неделю или раз в две недели — зависит от числа пар за семестр. */
-  frequencyOf(cls: CourseClass): Frequency {
-    return this.term.frequencyFor(cls.sessions)
+  /** Сколько встреч в сетке нужно занятию для его объёма в часах. */
+  meetingPlanOf(cls: CourseClass): MeetingPlan {
+    return this.term.meetingPlan(cls.pairs)
   }
 
-  /** Средняя нагрузка занятия на неделю: 1 — еженедельно, 0.5 — раз в две недели. */
+  /** Средняя нагрузка занятия, пар в неделю: еженедельная встреча — 1, раз в две недели — 0.5. */
   weeklyLoad(cls: CourseClass): number {
-    return this.frequencyOf(cls) === 'weekly' ? 1 : 0.5
+    const plan = this.meetingPlanOf(cls)
+    return plan.weekly + plan.biweekly / 2
   }
 
-  /** Наибольшее число учебных дат в одном дне недели за семестр. */
-  get maxSessionsPerSlot(): number {
-    let best = 0
-    for (let day = 0; day < this.week.daysCount; day++) {
-      best = Math.max(best, this.term.teachingDates(day, 'weekly').length)
-    }
-    return best
+  get totalHours(): number {
+    return this.classes.reduce((sum, c) => sum + c.hours, 0)
   }
 
   classesOfGroup(id: GroupId): ReadonlyArray<CourseClass> {
@@ -156,15 +152,6 @@ export class TimetablingProblem {
           message:
             `${cls.subject} (${CLASS_KIND_LABELS[cls.kind].toLowerCase()}, ${this.classSize(cls)} чел.): ` +
             `нет аудитории типа «${ROOM_TYPE_LABELS[REQUIRED_ROOM_TYPE[cls.kind]]}» подходящей вместимости`,
-        })
-      }
-    }
-
-    const maxSessions = this.maxSessionsPerSlot
-    for (const cls of this.classes) {
-      if (cls.sessions > maxSessions) {
-        issues.push({
-          message: `${cls.subject}: нужно ${cls.sessions} пар, а в семестре не больше ${maxSessions} учебных недель`,
         })
       }
     }

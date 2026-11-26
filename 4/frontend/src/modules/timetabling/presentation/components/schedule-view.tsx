@@ -82,7 +82,7 @@ export function ScheduleView({ timetable }: { timetable: Timetable }) {
                       <td key={day} className="h-20 border border-slate-100 p-1 align-top">
                         <div className="flex h-full flex-col gap-1">
                           {grid.cells[pair][d].map((entry) => (
-                            <EntryCard key={entry.classId} entry={entry} perspective={perspective} />
+                            <EntryCard key={entry.key} entry={entry} perspective={perspective} />
                           ))}
                         </div>
                       </td>
@@ -116,7 +116,8 @@ function EntryCard({ entry, perspective }: { entry: GridEntry; perspective: Pers
   ].filter(Boolean)
 
   const tooltip = [
-    `${entry.subject} (${CLASS_KIND_SHORT[entry.kind]}), ${RECURRENCE_LABELS[entry.recurrence]}, ${entry.sessions} пар за семестр`,
+    `${entry.subject} (${CLASS_KIND_SHORT[entry.kind]}), ${RECURRENCE_LABELS[entry.recurrence]}`,
+    `${entry.hours} ч за семестр, встреч в сетке: ${entry.meetingsCount}`,
     `Ауд. ${entry.roomName} · ${entry.teacherName}`,
     `${entry.groupNames} · ${entry.students} чел.`,
     ...entry.conflicts.map((c) => `⚠ ${c.message}`),

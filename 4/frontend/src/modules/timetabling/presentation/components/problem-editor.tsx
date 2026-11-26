@@ -7,12 +7,21 @@ import { useLoadedWorkspace } from '../state/workspace'
 import { KindMarker } from './kind-marker'
 import type { ClassKind } from '../../domain/model/class-kind'
 import type { RoomType } from '../../domain/model/room'
+import type { MeetingPlan } from '../../domain/model/term'
 import type { TeacherId } from '../../domain/model/teacher'
 
 type Section = 'term' | 'classes' | 'rooms' | 'groups' | 'teachers'
 
 const ROOM_TYPE_OPTIONS = ROOM_TYPES.map((t) => ({ value: t, label: ROOM_TYPE_LABELS[t] }))
 const KIND_OPTIONS = CLASS_KINDS.map((k) => ({ value: k, label: CLASS_KIND_LABELS[k] }))
+
+/** «2×нед. + раз в 2 нед.» — сколько встреч в сетке даёт объём занятия. */
+function describePlan(plan: MeetingPlan): string {
+  const parts = []
+  if (plan.weekly > 0) parts.push(plan.weekly === 1 ? 'каждую нед.' : `${plan.weekly}×нед.`)
+  if (plan.biweekly > 0) parts.push('раз в 2 нед.')
+  return parts.join(' + ')
+}
 
 function uniqueName(base: string, existing: ReadonlyArray<string>): string {
   const taken = new Set(existing.map((n) => n.toLocaleLowerCase('ru')))
@@ -114,19 +123,20 @@ function TermEditor() {
           <dd className="text-lg font-semibold tabular-nums">{term.weeksCount}</dd>
         </div>
         <div className="rounded-lg bg-slate-50 px-3 py-2">
-          <dt className="text-xs text-slate-500">Раз в две недели — до</dt>
-          <dd className="text-lg font-semibold tabular-nums">{term.biweeklyLimit} пар</dd>
+          <dt className="text-xs text-slate-500">Встреча раз в 2 недели даёт</dt>
+          <dd className="text-lg font-semibold tabular-nums">
+            {term.pairsPerBiweeklyMeeting} пар · {term.pairsPerBiweeklyMeeting * 2} ч
+          </dd>
         </div>
         <div className="rounded-lg bg-slate-50 px-3 py-2">
-          <dt className="text-xs text-slate-500">Пар за семестр (все занятия)</dt>
-          <dd className="text-lg font-semibold tabular-nums">
-            {problem.classes.reduce((sum, c) => sum + c.sessions, 0)}
-          </dd>
+          <dt className="text-xs text-slate-500">Часов за семестр (все занятия)</dt>
+          <dd className="text-lg font-semibold tabular-nums">{problem.totalHours}</dd>
         </div>
       </dl>
       <p className="text-xs text-slate-500">
         Недели считаются с понедельника недели начала семестра: 1-я — числитель, 2-я —
         знаменатель и так далее. Даты до начала, после конца и праздники пропускаются.
+        Объём занятий задаётся в академических часах (пара — 2 часа).
       </p>
 
       <div>
@@ -361,13 +371,14 @@ function ClassesEditor() {
   return (
     <>
       <p className="mb-2 text-xs text-slate-500">
-        Пар за семестр: до {problem.term.biweeklyLimit} — раз в две недели (числитель или
-        знаменатель выбирает алгоритм), больше — каждую неделю.
+        Объём — академических часов за семестр (пара = 2 ч). Из него получается число встреч в
+        неделю: встреча раз в две недели даёт {problem.term.pairsPerBiweeklyMeeting * 2} ч,
+        еженедельная — {problem.term.pairsPerBiweeklyMeeting * 4} ч. Числитель или знаменатель
+        выбирает алгоритм.
       </p>
-      <Table head={['Дисциплина', 'Вид', 'Преподаватель', 'Группы', 'Пар за сем.', 'Чел.', 'Ауд.', '']}>
+      <Table head={['Дисциплина', 'Вид', 'Преподаватель', 'Группы', 'Часов', 'Чел.', 'Ауд.', '']}>
         {problem.classes.map((cls) => {
           const suitable = problem.suitableRooms(cls).length
-          const weekly = problem.frequencyOf(cls) === 'weekly'
           return (
             <tr key={cls.id}>
               <Cell className="min-w-40">
@@ -423,17 +434,18 @@ function ClassesEditor() {
                   })}
                 </div>
               </Cell>
-              <Cell className="w-24">
+              <Cell className="w-32 min-w-28">
                 <CommitInput
-                  label="Пар за семестр"
+                  label="Академических часов за семестр"
                   type="number"
-                  value={cls.sessions}
+                  step={2}
+                  value={cls.hours}
                   onCommit={(v) =>
-                    changeProblem((p) => p.updateClass(cls.id, (c) => c.update({ sessions: Number(v) })))
+                    changeProblem((p) => p.updateClass(cls.id, (c) => c.update({ hours: Number(v) })))
                   }
                 />
-                <span className="mt-0.5 block text-[11px] text-slate-500">
-                  {weekly ? 'каждую нед.' : 'раз в 2 нед.'}
+                <span className="mt-0.5 block text-[11px] leading-tight text-slate-500">
+                  {cls.pairs} пар · {describePlan(problem.meetingPlanOf(cls))}
                 </span>
               </Cell>
               <Cell className="pt-2.5 tabular-nums text-slate-600">{problem.classSize(cls)}</Cell>
@@ -469,7 +481,7 @@ function ClassesEditor() {
               kind: 'seminar',
               teacherId: p.teachers[0].id,
               groupIds: [p.groups[0].id],
-              sessions: 16,
+              hours: 32,
             }),
           )
         }

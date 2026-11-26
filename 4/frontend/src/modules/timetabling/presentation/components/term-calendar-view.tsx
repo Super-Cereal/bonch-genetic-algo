@@ -112,7 +112,7 @@ function DayCell({ day }: { day: CalendarDay }) {
       <ul className="space-y-0.5">
         {day.sessions.map((s) => (
           <li
-            key={s.classId}
+            key={s.key}
             title={`${s.time} · ${s.subject} (${CLASS_KIND_SHORT[s.kind]}) · ауд. ${s.roomName} · пара ${s.number} из ${s.total}`}
             className="truncate border-l-2 pl-1 leading-tight text-slate-800"
             style={{ borderLeftColor: KIND_COLORS[s.kind] }}

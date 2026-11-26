@@ -6,7 +6,11 @@ export type IsoDate = string
 /** Как занятие повторяется в цикле: каждую неделю, по числителю или по знаменателю. */
 export type Recurrence = 'weekly' | 'odd' | 'even'
 
-export type Frequency = 'weekly' | 'biweekly'
+/** Сколько встреч в недельной сетке нужно занятию. */
+export interface MeetingPlan {
+  weekly: number
+  biweekly: number
+}
 
 export const RECURRENCE_LABELS: Record<Recurrence, string> = {
   weekly: 'каждую неделю',
@@ -53,8 +57,8 @@ export const MAX_TERM_WEEKS = 30
  * Учебный семестр — объект-значение.
  *
  * Недели считаются с понедельника недели, на которую приходится начало;
- * первая неделя — числитель, вторая — знаменатель и т. д. Правило выбора
- * периодичности совпадает с решателем (resolvers/timetabling/timetabling.py).
+ * первая неделя — числитель, вторая — знаменатель и т. д. Правило, сколько
+ * встреч нужно занятию, совпадает с решателем (resolvers/timetabling/timetabling.py).
  */
 export class Term {
   private constructor(
@@ -112,13 +116,18 @@ export class Term {
     return Math.floor((parseIsoDate(this.endDate) - this.firstMonday) / (7 * DAY_MS)) + 1
   }
 
-  /** Сколько пар максимум проводится раз в две недели; больше — каждую неделю. */
-  get biweeklyLimit(): number {
-    return Math.ceil(this.weeksCount / 2)
+  /** Сколько пар гарантированно даёт встреча раз в две недели (с запасом на праздники). */
+  get pairsPerBiweeklyMeeting(): number {
+    return Math.max(1, Math.floor(this.weeksCount / 2))
   }
 
-  frequencyFor(sessions: number): Frequency {
-    return sessions <= this.biweeklyLimit ? 'biweekly' : 'weekly'
+  /**
+   * Сколько встреч нужно для `pairs` пар: считаем в встречах раз в две
+   * недели, две такие складываются в еженедельную.
+   */
+  meetingPlan(pairs: number): MeetingPlan {
+    const halves = Math.ceil(pairs / this.pairsPerBiweeklyMeeting)
+    return { weekly: Math.floor(halves / 2), biweekly: halves % 2 }
   }
 
   /** Дата дня `day` (0 = понедельник) недели `week` (0 = первая). */

@@ -38,7 +38,7 @@ export function FeasibilityPanel() {
     ['Занятий', problem.classes.length],
     ['Недель в семестре', problem.term.weeksCount],
     ['Слотов в неделе', problem.week.slotsCount],
-    ['Пар за семестр', problem.classes.reduce((sum, c) => sum + c.sessions, 0)],
+    ['Часов за семестр', problem.totalHours],
   ] as const
 
   return (

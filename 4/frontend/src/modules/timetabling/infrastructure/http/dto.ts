@@ -15,7 +15,8 @@ export interface ProblemDto {
     type: string
     teacher: number
     groups: Array<number>
-    sessions: number
+    /** Академических часов за семестр. */
+    hours: number
   }>
 }
 
@@ -25,12 +26,16 @@ export interface SolveRequestDto {
 }
 
 export interface SolveResponseDto {
-  /** slot — слот недели (день * пар_в_дне + пара). */
-  assignments: Array<{
+  /** Встречи — места занятий в сетке; slot — слот недели (день * пар_в_дне + пара). */
+  meetings: Array<{
+    class: number
     slot: number
     room: number
     recurrence: 'weekly' | 'odd' | 'even'
-    dates: Array<string>
+  }>
+  /** По занятиям: пары в календаре (meeting — индекс в meetings) и нехватка. */
+  classes: Array<{
+    sessions: Array<{ date: string; meeting: number }>
     shortfall: number
   }>
   cycleWeeks: number

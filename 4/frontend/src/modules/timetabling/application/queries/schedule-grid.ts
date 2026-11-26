@@ -1,9 +1,9 @@
 import { detectConflicts } from '../../domain/services/conflict-detector'
-import { recurrencesOverlap } from '../../domain/model/timetable'
+import { meetingKey, recurrencesOverlap } from '../../domain/model/timetable'
 import type { ClassKind } from '../../domain/model/class-kind'
-import type { CourseClass, CourseClassId } from '../../domain/model/course-class'
+import type { CourseClassId } from '../../domain/model/course-class'
 import type { Recurrence } from '../../domain/model/term'
-import type { Timetable } from '../../domain/model/timetable'
+import type { Meeting, Timetable } from '../../domain/model/timetable'
 import type { ClassConflict } from '../../domain/services/conflict-detector'
 
 /** С чьей точки зрения смотрим на расписание. */
@@ -30,11 +30,15 @@ export interface PerspectiveOption {
 }
 
 export interface GridEntry {
+  /** meetingKey — уникален для встречи. */
+  key: string
   classId: CourseClassId
   subject: string
   kind: ClassKind
   recurrence: Recurrence
-  sessions: number
+  hours: number
+  /** Сколько всего встреч в неделю у этого занятия. */
+  meetingsCount: number
   roomName: string
   teacherName: string
   groupNames: string
@@ -42,7 +46,7 @@ export interface GridEntry {
   conflicts: ReadonlyArray<ClassConflict>
 }
 
-/** Модель чтения: сетка «пара × день» для одной группы, аудитории или преподавателя. */
+/** Модель чтения: сетка «пара × день» (встречи) для одной группы, аудитории или преподавателя. */
 export interface ScheduleGrid {
   days: ReadonlyArray<string>
   slotTimes: ReadonlyArray<string>
@@ -76,12 +80,13 @@ export function buildScheduleGrid(
   const { week } = problem
   const conflicts = detectConflicts(timetable)
 
-  const belongs = (cls: CourseClass): boolean => {
+  const belongs = (meeting: Meeting): boolean => {
+    const cls = problem.courseClass(meeting.classId)
     switch (perspective) {
       case 'group':
         return cls.groupIds.some((g) => g === entityId)
       case 'room':
-        return timetable.assignmentOf(cls.id).roomId === entityId
+        return meeting.roomId === entityId
       case 'teacher':
         return cls.teacherId === entityId
     }
@@ -92,22 +97,24 @@ export function buildScheduleGrid(
   )
   let classesCount = 0
 
-  for (const cls of problem.classes) {
-    if (!belongs(cls)) continue
-    const assignment = timetable.assignmentOf(cls.id)
-    if (weekFilter !== 'all' && !recurrencesOverlap(assignment.recurrence, weekFilter)) continue
+  for (const meeting of timetable.meetings) {
+    if (!belongs(meeting)) continue
+    if (weekFilter !== 'all' && !recurrencesOverlap(meeting.recurrence, weekFilter)) continue
+    const cls = problem.courseClass(meeting.classId)
     classesCount++
-    cells[assignment.slot.pair][assignment.slot.day].push({
+    cells[meeting.slot.pair][meeting.slot.day].push({
+      key: meetingKey(meeting),
       classId: cls.id,
       subject: cls.subject,
       kind: cls.kind,
-      recurrence: assignment.recurrence,
-      sessions: cls.sessions,
-      roomName: problem.room(assignment.roomId).name,
+      recurrence: meeting.recurrence,
+      hours: cls.hours,
+      meetingsCount: timetable.scheduleOf(cls.id).meetings.length,
+      roomName: problem.room(meeting.roomId).name,
       teacherName: problem.teacher(cls.teacherId).name,
       groupNames: cls.groupIds.map((g) => problem.group(g).name).join(', '),
       students: problem.classSize(cls),
-      conflicts: conflicts.get(cls.id) ?? [],
+      conflicts: conflicts.get(meetingKey(meeting)) ?? [],
     })
   }
 
