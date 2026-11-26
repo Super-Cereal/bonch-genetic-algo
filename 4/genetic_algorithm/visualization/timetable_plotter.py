@@ -75,7 +75,7 @@ class TimetablePlotter(Plotter):
                         for other, other_rec in entries)
                     cls = problem.classes[problem.meetings[m_idx].class_idx]
                     color = CLASH_COLOR if clash else CLASS_COLORS[cls.class_type]
-                    # Еженедельное — во всю ячейку, числитель — слева, знаменатель — справа
+                    # Еженедельное — во всю ячейку, четная — слева, нечетная — справа
                     x, width = {RECURRENCE_WEEKLY: (day, 1.0), RECURRENCE_ODD: (day, 0.5),
                                 RECURRENCE_EVEN: (day + 0.5, 0.5)}[recurrence]
                     ax.add_patch(Rectangle((x, pair), width, 1, facecolor=color, edgecolor='gray'))
@@ -102,6 +102,6 @@ class TimetablePlotter(Plotter):
 
         title = 'Расписание групп (лучшее решение)'
         if problem.cycle_weeks > 1:
-            title += ': половина ячейки — раз в две недели (слева числитель, справа знаменатель)'
+            title += ': половина ячейки — раз в две недели (слева четная, справа нечетная)'
         fig.suptitle(title)
         plt.tight_layout()

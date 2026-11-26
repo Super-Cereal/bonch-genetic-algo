@@ -69,7 +69,7 @@ export function TermCalendarView({ timetable }: { timetable: Timetable }) {
                     <th className="py-1.5 pr-2 text-left font-medium text-slate-700">
                       <div className="tabular-nums">{week.number}-я</div>
                       <div className="text-[11px] font-normal text-slate-500">
-                        {week.parity === 'odd' ? 'числитель' : 'знаменатель'}
+                        {week.parity === 'odd' ? 'четная' : 'нечетная'}
                       </div>
                     </th>
                     {week.days.map((day) => (

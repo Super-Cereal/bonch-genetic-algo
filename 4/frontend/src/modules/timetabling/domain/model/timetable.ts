@@ -40,7 +40,7 @@ export function meetingKey(meeting: Pick<Meeting, 'classId' | 'index'>): string 
   return `${meeting.classId}#${meeting.index}`
 }
 
-/** Пересекаются ли два повторения: еженедельное — с любым, числитель — с числителем. */
+/** Пересекаются ли два повторения: еженедельное — с любым, четная — с числителем. */
 export function recurrencesOverlap(a: Recurrence, b: Recurrence): boolean {
   return a === 'weekly' || b === 'weekly' || a === b
 }

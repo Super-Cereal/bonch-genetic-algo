@@ -20,8 +20,8 @@ export type WeekFilter = 'all' | 'odd' | 'even'
 
 export const WEEK_FILTER_LABELS: Record<WeekFilter, string> = {
   all: 'Обе недели',
-  odd: 'Числитель',
-  even: 'Знаменатель',
+  odd: 'Четная',
+  even: 'Нечетная',
 }
 
 export interface PerspectiveOption {
@@ -50,7 +50,7 @@ export interface GridEntry {
 export interface ScheduleGrid {
   days: ReadonlyArray<string>
   slotTimes: ReadonlyArray<string>
-  /** cells[pair][day] — занятия в этом слоте; числитель и знаменатель уживаются в одном слоте. */
+  /** cells[pair][day] — занятия в этом слоте; четная и нечетная уживаются в одном слоте. */
   cells: ReadonlyArray<ReadonlyArray<ReadonlyArray<GridEntry>>>
   classesCount: number
 }

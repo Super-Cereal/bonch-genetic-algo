@@ -45,7 +45,7 @@ export function detectConflicts(
       for (let j = i + 1; j < meetings.length; j++) {
         const a = meetings[i]
         const b = meetings[j]
-        // Числитель и знаменатель в одном слоте не мешают друг другу
+        // Четная и нечетная в одном слоте не мешают друг другу
         if (!recurrencesOverlap(a.recurrence, b.recurrence)) continue
         const first = problem.courseClass(a.classId)
         const second = problem.courseClass(b.classId)
