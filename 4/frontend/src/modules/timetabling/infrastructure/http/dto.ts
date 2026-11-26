@@ -6,10 +6,17 @@
 export interface ProblemDto {
   days: Array<string>
   slotTimes: Array<string>
+  term: { name: string; startDate: string; endDate: string; holidays: Array<string> }
   rooms: Array<{ name: string; capacity: number; type: string }>
   groups: Array<{ name: string; size: number }>
   teachers: Array<{ name: string; unavailableDays: Array<number> }>
-  classes: Array<{ subject: string; type: string; teacher: number; groups: Array<number> }>
+  classes: Array<{
+    subject: string
+    type: string
+    teacher: number
+    groups: Array<number>
+    sessions: number
+  }>
 }
 
 export interface SolveRequestDto {
@@ -18,7 +25,15 @@ export interface SolveRequestDto {
 }
 
 export interface SolveResponseDto {
-  assignments: Array<{ slot: number; room: number }>
+  /** slot — слот недели (день * пар_в_дне + пара). */
+  assignments: Array<{
+    slot: number
+    room: number
+    recurrence: 'weekly' | 'odd' | 'even'
+    dates: Array<string>
+    shortfall: number
+  }>
+  cycleWeeks: number
   violations: Record<string, number>
   hardViolations: number
   softPenalty: number

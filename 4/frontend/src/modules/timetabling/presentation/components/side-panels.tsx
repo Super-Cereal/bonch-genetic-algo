@@ -36,9 +36,9 @@ export function FeasibilityPanel() {
   const issues = problem.feasibilityIssues()
   const stats = [
     ['Занятий', problem.classes.length],
+    ['Недель в семестре', problem.term.weeksCount],
     ['Слотов в неделе', problem.week.slotsCount],
-    ['Аудиторий', problem.rooms.length],
-    ['Групп', problem.groups.length],
+    ['Пар за семестр', problem.classes.reduce((sum, c) => sum + c.sessions, 0)],
   ] as const
 
   return (

@@ -7,14 +7,18 @@ genetic_algorithm/resolvers/timetabling, запускает генетическ
 Формат DTO задачи (ссылки между сущностями — индексы в массивах):
     {
       "days": ["Пн", ...], "slotTimes": ["08:30", ...],
+      "term":     {"name": "Осенний семестр 2026", "startDate": "2026-09-01",
+                   "endDate": "2026-12-27", "holidays": ["2026-11-04"]},
       "rooms":    [{"name": "101", "capacity": 120, "type": "lecture_hall"}],
       "groups":   [{"name": "ИВТ-21", "size": 25}],
       "teachers": [{"name": "Иванов И.И.", "unavailableDays": [0]}],
-      "classes":  [{"subject": "Матанализ", "type": "lecture", "teacher": 0, "groups": [0, 1]}]
+      "classes":  [{"subject": "Матанализ", "type": "lecture", "teacher": 0, "groups": [0, 1],
+                    "sessions": 16}]
     }
 """
 import random
 import time
+from datetime import date
 from typing import Any, Dict, List
 
 import numpy as np
@@ -27,7 +31,7 @@ from operators.selections.tournament_selection import TournamentSelection
 from operators.termination.max_generations_termination import MaxGenerationsTermination
 from operators.termination.stagnation_termination import StagnationTermination
 from resolvers.timetabling.timetabling import (
-    ROOM_TYPES_FOR_CLASS, CourseClass, Group, Room, Teacher,
+    ROOM_TYPES_FOR_CLASS, CourseClass, Group, Room, Teacher, Term,
     TimetablingProblem, generate_problem)
 from resolvers.timetabling.timetabling_fitness import TimetablingFitness
 
@@ -36,6 +40,7 @@ ROOM_TYPES = {room_type for types in ROOM_TYPES_FOR_CLASS.values() for room_type
 CLASS_TYPES = set(ROOM_TYPES_FOR_CLASS)
 
 MAX_CLASSES = 1000
+MAX_TERM_WEEKS = 30
 
 # Настройки алгоритма: значение по умолчанию и допустимый диапазон
 SETTINGS_SPEC = {
@@ -80,6 +85,27 @@ def _int(item: Dict[str, Any], key: str, where: str, low: int, high: int) -> int
     return value
 
 
+def _date(value: Any, where: str) -> date:
+    _require(isinstance(value, str), f"{where}: дата должна быть строкой ГГГГ-ММ-ДД")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValidationError(f"{where}: некорректная дата «{value}»")
+
+
+def term_from_dto(dto: Any) -> Term:
+    _require(isinstance(dto, dict), "Семестр («term») должен быть объектом")
+    name = _str(dto, "name", "Семестр")
+    start = _date(dto.get("startDate"), "Начало семестра")
+    end = _date(dto.get("endDate"), "Конец семестра")
+    _require(start <= end, "Начало семестра должно быть не позже конца")
+    holidays = dto.get("holidays", [])
+    _require(isinstance(holidays, list), "Праздники должны быть массивом дат")
+    term = Term(name, start, end, tuple(sorted({_date(h, "Праздник") for h in holidays})))
+    _require(term.weeks_count <= MAX_TERM_WEEKS, f"Семестр длиннее {MAX_TERM_WEEKS} недель")
+    return term
+
+
 def get_sample_problem() -> Dict[str, Any]:
     return problem_to_dto(generate_problem())
 
@@ -88,11 +114,17 @@ def problem_to_dto(problem: TimetablingProblem) -> Dict[str, Any]:
     return {
         "days": list(problem.days),
         "slotTimes": list(problem.slot_times),
+        "term": None if problem.term is None else {
+            "name": problem.term.name,
+            "startDate": problem.term.start.isoformat(),
+            "endDate": problem.term.end.isoformat(),
+            "holidays": [h.isoformat() for h in problem.term.holidays],
+        },
         "rooms": [{"name": r.name, "capacity": r.capacity, "type": r.room_type} for r in problem.rooms],
         "groups": [{"name": g.name, "size": g.size} for g in problem.groups],
         "teachers": [{"name": t.name, "unavailableDays": list(t.unavailable_days)} for t in problem.teachers],
         "classes": [{"subject": c.subject, "type": c.class_type, "teacher": c.teacher,
-                     "groups": list(c.groups)} for c in problem.classes],
+                     "groups": list(c.groups), "sessions": c.sessions} for c in problem.classes],
     }
 
 
@@ -103,6 +135,9 @@ def problem_from_dto(dto: Any) -> TimetablingProblem:
     slot_times = _list(dto, "slotTimes")
     _require(0 < len(days) <= 7 and all(isinstance(d, str) for d in days), "Нужно от 1 до 7 учебных дней")
     _require(0 < len(slot_times) <= 12 and all(isinstance(s, str) for s in slot_times), "Нужно от 1 до 12 пар в день")
+
+    term = term_from_dto(dto.get("term"))
+    _require(len(days) <= 7, "Учебных дней в неделе не больше 7")
 
     rooms = []
     for i, item in enumerate(_list(dto, "rooms")):
@@ -141,11 +176,12 @@ def problem_from_dto(dto: Any) -> TimetablingProblem:
         _require(isinstance(class_groups, list) and len(class_groups) > 0 and all(
             isinstance(g, int) and 0 <= g < len(groups) for g in class_groups),
             f"{where}: список групп должен содержать индексы существующих групп")
+        sessions = _int(item, "sessions", where, 1, 7 * MAX_TERM_WEEKS)
         classes.append(CourseClass(_str(item, "subject", where), class_type, teacher,
-                                   tuple(sorted(set(class_groups)))))
+                                   tuple(sorted(set(class_groups))), sessions))
     _require(0 < len(classes) <= MAX_CLASSES, f"Нужно от 1 до {MAX_CLASSES} занятий")
 
-    return TimetablingProblem(rooms, groups, teachers, classes, list(days), list(slot_times))
+    return TimetablingProblem(rooms, groups, teachers, classes, list(days), list(slot_times), term)
 
 
 def settings_from_dto(dto: Any) -> Dict[str, Any]:
@@ -182,7 +218,7 @@ def solve(request: Any) -> Dict[str, Any]:
         crossover=UniformCrossover(settings["crossoverRate"]),
         mutation=TimetableMutation(
             mutation_rate=min(1.0, settings["mutationsPerChild"] / problem.classes_count),
-            slots_count=problem.slots_count,
+            slots_count=problem.cycle_slots_count,
             rooms_count=problem.rooms_count,
             allowed_rooms=problem.suitable_rooms()),
         elitism=TopNElitism(settings["eliteCount"]),
@@ -201,13 +237,22 @@ def solve(request: Any) -> Dict[str, Any]:
 
     violations = {name: int(value[0]) for name, value in fitness.violations(best.chromosome).items()}
     slots, rooms = problem.decode(best.chromosome)
+    plan = problem.term_plan(best.chromosome)
 
     convergence: Dict[int, float] = {}
     for snapshot in snapshots:
         convergence[snapshot.generation_idx] = -float(snapshot.best_individual.fitness) + 0.0
 
     return {
-        "assignments": [{"slot": int(s), "room": int(r)} for s, r in zip(slots, rooms)],
+        # slot — слот недели (день * пар_в_дне + пара); recurrence — weekly/odd/even
+        "assignments": [{
+            "slot": int(s) % problem.slots_count,
+            "room": int(r),
+            "recurrence": entry["recurrence"],
+            "dates": [d.isoformat() for d in entry["dates"]],
+            "shortfall": entry["shortfall"],
+        } for s, r, entry in zip(slots, rooms, plan)],
+        "cycleWeeks": problem.cycle_weeks,
         "violations": violations,
         "hardViolations": sum(violations[name] for name in fitness.HARD),
         "softPenalty": sum(violations[name] for name in fitness.SOFT),

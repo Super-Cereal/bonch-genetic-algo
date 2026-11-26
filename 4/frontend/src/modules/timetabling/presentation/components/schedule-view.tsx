@@ -2,15 +2,18 @@ import { useMemo, useState } from 'react'
 import { Card, Select, Tabs, WarningIcon } from '#/shared/ui/primitives'
 import {
   PERSPECTIVE_LABELS,
+  WEEK_FILTER_LABELS,
   buildScheduleGrid,
   perspectiveOptions,
 } from '../../application/queries/schedule-grid'
 import { CLASS_KIND_SHORT } from '../../domain/model/class-kind'
+import { RECURRENCE_LABELS, RECURRENCE_SHORT } from '../../domain/model/term'
 import { KIND_COLORS, KindLegend } from './kind-marker'
-import type { GridEntry, Perspective } from '../../application/queries/schedule-grid'
+import type { GridEntry, Perspective, WeekFilter } from '../../application/queries/schedule-grid'
 import type { Timetable } from '../../domain/model/timetable'
 
-const PERSPECTIVES: ReadonlyArray<Perspective> = ['group', 'room', 'teacher']
+export const PERSPECTIVES: ReadonlyArray<Perspective> = ['group', 'room', 'teacher']
+const WEEK_FILTERS: ReadonlyArray<WeekFilter> = ['all', 'odd', 'even']
 
 export function ScheduleView({ timetable }: { timetable: Timetable }) {
   const [perspective, setPerspective] = useState<Perspective>('group')
@@ -20,17 +23,18 @@ export function ScheduleView({ timetable }: { timetable: Timetable }) {
     room: undefined,
     teacher: undefined,
   })
+  const [weekFilter, setWeekFilter] = useState<WeekFilter>('all')
   const entityId =
     options.find((o) => o.id === selected[perspective])?.id ?? options.at(0)?.id
 
   const grid = useMemo(
-    () => (entityId ? buildScheduleGrid(timetable, perspective, entityId) : null),
-    [timetable, perspective, entityId],
+    () => (entityId ? buildScheduleGrid(timetable, perspective, entityId, weekFilter) : null),
+    [timetable, perspective, entityId, weekFilter],
   )
 
   return (
     <Card
-      title="Расписание"
+      title="Расписание на неделю"
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Tabs
@@ -46,6 +50,11 @@ export function ScheduleView({ timetable }: { timetable: Timetable }) {
               onChange={(id) => setSelected((s) => ({ ...s, [perspective]: id }))}
             />
           )}
+          <Tabs
+            value={weekFilter}
+            onChange={setWeekFilter}
+            tabs={WEEK_FILTERS.map((w) => ({ value: w, label: WEEK_FILTER_LABELS[w] }))}
+          />
         </div>
       }
     >
@@ -85,7 +94,9 @@ export function ScheduleView({ timetable }: { timetable: Timetable }) {
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <KindLegend />
-            <span className="text-xs text-slate-500">Пар в неделю: {grid.classesCount}</span>
+            <span className="text-xs text-slate-500">
+              «чис.» / «зн.» — раз в две недели · занятий в сетке: {grid.classesCount}
+            </span>
           </div>
         </>
       ) : (
@@ -105,7 +116,7 @@ function EntryCard({ entry, perspective }: { entry: GridEntry; perspective: Pers
   ].filter(Boolean)
 
   const tooltip = [
-    `${entry.subject} (${CLASS_KIND_SHORT[entry.kind]})`,
+    `${entry.subject} (${CLASS_KIND_SHORT[entry.kind]}), ${RECURRENCE_LABELS[entry.recurrence]}, ${entry.sessions} пар за семестр`,
     `Ауд. ${entry.roomName} · ${entry.teacherName}`,
     `${entry.groupNames} · ${entry.students} чел.`,
     ...entry.conflicts.map((c) => `⚠ ${c.message}`),
@@ -124,6 +135,11 @@ function EntryCard({ entry, perspective }: { entry: GridEntry; perspective: Pers
         <span className="shrink-0 text-[10px] font-semibold text-slate-500">
           {conflicted && <WarningIcon className="mr-0.5 text-red-700" />}
           {CLASS_KIND_SHORT[entry.kind]}
+          {entry.recurrence !== 'weekly' && (
+            <span className="ml-1 rounded bg-slate-200 px-1 font-medium text-slate-700">
+              {RECURRENCE_SHORT[entry.recurrence]}
+            </span>
+          )}
         </span>
       </div>
       <div className="mt-0.5 truncate text-[11px] text-slate-600">{details.join(' · ')}</div>

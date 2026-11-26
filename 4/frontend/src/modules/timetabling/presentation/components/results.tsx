@@ -2,6 +2,7 @@ import { Card, WarningIcon } from '#/shared/ui/primitives'
 import { CONSTRAINTS } from '../../domain/model/constraint'
 import { ConvergenceChart } from './convergence-chart'
 import { ScheduleView } from './schedule-view'
+import { TermCalendarView } from './term-calendar-view'
 import type { Timetable } from '../../domain/model/timetable'
 import type { TimetablingProblem } from '../../domain/model/timetabling-problem'
 
@@ -14,6 +15,7 @@ export function Results({
 }) {
   const { quality, run } = timetable
   const stale = !timetable.isFor(problem)
+  const sessions = timetable.sessionsTotals
 
   return (
     <div className="space-y-4">
@@ -25,13 +27,18 @@ export function Results({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <StatTile
           label="Расписание"
           value={quality.isFeasible ? 'Допустимо' : 'Недопустимо'}
           tone={quality.isFeasible ? 'good' : 'bad'}
         />
         <StatTile label="Жёстких нарушений" value={quality.hardViolations} tone={quality.hardViolations ? 'bad' : 'neutral'} />
+        <StatTile
+          label="Пар в семестре"
+          value={`${sessions.planned} из ${sessions.required}`}
+          tone={sessions.planned < sessions.required ? 'bad' : 'neutral'}
+        />
         <StatTile label="Мягкий штраф" value={quality.softPenalty} />
         <StatTile
           label="Поколений · время"
@@ -41,8 +48,10 @@ export function Results({
 
       <ScheduleView timetable={timetable} />
 
+      <TermCalendarView timetable={timetable} />
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-        <Card title="Ограничения">
+        <Card title="Ограничения (за двухнедельный цикл)">
           <table className="w-full text-sm">
             <tbody className="divide-y divide-slate-100">
               {CONSTRAINTS.map((c) => {

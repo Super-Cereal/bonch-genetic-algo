@@ -1,17 +1,31 @@
-"""Задача составления расписания занятий (Course Timetabling).
+"""Задача составления расписания занятий (Course Timetabling) на семестр.
 
 Каждому занятию (лекции, семинару, лабораторной) нужно назначить время
-(день + пара) и аудиторию. Хромосома — вектор целых чисел длиной
-«число занятий»; ген i кодирует пару (временной слот, аудитория) занятия i:
+(день + пара) и аудиторию. Расписание строится на двухнедельный цикл
+«числитель/знаменатель» и затем разворачивается в календарь семестра:
 
-    gene = slot * rooms_count + room
+  * занятие, которому за семестр нужно больше половины недель, идёт
+    каждую неделю («еженедельно»);
+  * остальные — раз в две недели, по числителю или по знаменателю
+    (неделю выбирает алгоритм).
 
+Хромосома — вектор целых чисел длиной «число занятий»; ген i кодирует
+пару (слот цикла, аудитория) занятия i:
+
+    gene = cycle_slot * rooms_count + room,
+    cycle_slot = week_of_cycle * slots_per_week + day * slots_per_day + pair
+
+Для еженедельного занятия неделя цикла не важна (занятие идёт в обе).
 Такое кодирование не требует ремонта хромосом: любой ген из диапазона
-[0, slots_count * rooms_count) — допустимое назначение, а все ограничения
-(вместимость, тип аудитории, накладки) учитываются штрафами в фитнесе.
+[0, genes_count) — допустимое назначение, а ограничения учитываются
+штрафами в фитнесе.
+
+Если семестр не задан (term=None), задача сводится к одной типовой неделе.
 """
+import math
 from dataclasses import dataclass, field
-from typing import List, Tuple
+from datetime import date, timedelta
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 
@@ -31,8 +45,18 @@ ROOM_TYPES_FOR_CLASS = {
 CLASS_TYPE_SHORT = {LECTURE: "Л", SEMINAR: "С", LAB: "ЛР"}
 CLASS_TYPE_NAMES = {LECTURE: "лекция", SEMINAR: "семинар", LAB: "лабораторная"}
 
+# Периодичность занятия
+WEEKLY, BIWEEKLY = "weekly", "biweekly"
+# Повторение в цикле: каждую неделю / по нечётным (числитель) / по чётным (знаменатель)
+RECURRENCE_WEEKLY, RECURRENCE_ODD, RECURRENCE_EVEN = "weekly", "odd", "even"
+RECURRENCE_SHORT = {RECURRENCE_WEEKLY: "", RECURRENCE_ODD: "чис.", RECURRENCE_EVEN: "зн."}
+CYCLE_WEEK_NAMES = ("Числитель", "Знаменатель")
+
 DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт"]
 SLOT_TIMES = ["08:30", "10:15", "12:00", "13:45", "15:30"]
+
+# Число занятий, когда семестр не задан: ограничение по датам не действует
+_UNLIMITED = 10 ** 6
 
 
 @dataclass(frozen=True)
@@ -61,6 +85,46 @@ class CourseClass:
     class_type: str
     teacher: int                # индекс преподавателя
     groups: Tuple[int, ...]     # индексы групп, посещающих занятие (поток)
+    sessions: int = 16          # сколько пар нужно провести за семестр
+
+
+@dataclass(frozen=True)
+class Term:
+    """Учебный семестр: даты начала и конца и праздничные (неучебные) дни.
+
+    Недели считаются с понедельника недели, на которую приходится start;
+    первая неделя — числитель, вторая — знаменатель и т. д.
+    """
+    name: str
+    start: date
+    end: date
+    holidays: Tuple[date, ...] = ()
+
+    @property
+    def first_monday(self) -> date:
+        return self.start - timedelta(days=self.start.weekday())
+
+    @property
+    def weeks_count(self) -> int:
+        return (self.end - self.first_monday).days // 7 + 1
+
+    @property
+    def biweekly_limit(self) -> int:
+        """Сколько пар максимум можно проводить раз в две недели."""
+        return math.ceil(self.weeks_count / 2)
+
+    def frequency_for(self, sessions: int) -> str:
+        return BIWEEKLY if sessions <= self.biweekly_limit else WEEKLY
+
+    def date_of(self, week: int, day: int) -> date:
+        return self.first_monday + timedelta(weeks=week, days=day)
+
+    def is_teaching_date(self, value: date) -> bool:
+        return self.start <= value <= self.end and value not in self.holidays
+
+    def teaching_dates(self, day: int, weeks: Iterable[int]) -> List[date]:
+        dates = (self.date_of(week, day) for week in weeks)
+        return [d for d in dates if self.is_teaching_date(d)]
 
 
 @dataclass
@@ -71,6 +135,9 @@ class TimetablingProblem:
     classes: List[CourseClass]
     days: List[str] = field(default_factory=lambda: list(DAYS))
     slot_times: List[str] = field(default_factory=lambda: list(SLOT_TIMES))
+    term: Optional[Term] = None
+
+    # ---------- Размеры ----------
 
     @property
     def days_count(self) -> int:
@@ -82,6 +149,7 @@ class TimetablingProblem:
 
     @property
     def slots_count(self) -> int:
+        """Слотов в одной неделе."""
         return self.days_count * self.slots_per_day
 
     @property
@@ -93,9 +161,20 @@ class TimetablingProblem:
         return len(self.classes)
 
     @property
+    def cycle_weeks(self) -> int:
+        """Длина цикла в неделях: 2, если есть занятия раз в две недели."""
+        return 2 if BIWEEKLY in self.frequencies() else 1
+
+    @property
+    def cycle_slots_count(self) -> int:
+        return self.cycle_weeks * self.slots_count
+
+    @property
     def genes_count(self) -> int:
-        """Число различных значений гена (слот × аудитория)."""
-        return self.slots_count * self.rooms_count
+        """Число различных значений гена (слот цикла × аудитория)."""
+        return self.cycle_slots_count * self.rooms_count
+
+    # ---------- Свойства занятий ----------
 
     def class_size(self, class_idx: int) -> int:
         """Число студентов на занятии — суммарный размер групп потока."""
@@ -103,6 +182,11 @@ class TimetablingProblem:
 
     def class_sizes(self) -> np.ndarray:
         return np.array([self.class_size(i) for i in range(self.classes_count)])
+
+    def frequencies(self) -> List[str]:
+        if self.term is None:
+            return [WEEKLY] * self.classes_count
+        return [self.term.frequency_for(cls.sessions) for cls in self.classes]
 
     def room_type_ok(self) -> np.ndarray:
         """Матрица (занятия, аудитории): тип аудитории подходит занятию."""
@@ -121,7 +205,7 @@ class TimetablingProblem:
         return self.room_type_ok() & self.room_capacity_ok()
 
     def teacher_unavailable(self) -> np.ndarray:
-        """Матрица (преподаватели, слоты): преподаватель недоступен в этот слот."""
+        """Матрица (преподаватели, слоты недели): преподаватель недоступен в этот слот."""
         mask = np.zeros((len(self.teachers), self.slots_count), dtype=bool)
         for t_idx, teacher in enumerate(self.teachers):
             for day in teacher.unavailable_days:
@@ -129,11 +213,60 @@ class TimetablingProblem:
                 mask[t_idx, start:start + self.slots_per_day] = True
         return mask
 
+    # ---------- Цикл числитель/знаменатель ----------
+
+    def recurrence(self, class_idx: int, cycle_slot: int) -> str:
+        if self.frequencies()[class_idx] == WEEKLY:
+            return RECURRENCE_WEEKLY
+        return RECURRENCE_ODD if cycle_slot // self.slots_count == 0 else RECURRENCE_EVEN
+
+    def occurrences(self) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Вхождения занятий в цикл: (индекс занятия, смещение недели, еженедельное ли).
+
+        Еженедельное занятие при двухнедельном цикле даёт два вхождения
+        (в числитель и в знаменатель), занятие раз в две недели — одно.
+        """
+        occ_class, occ_offset, occ_weekly = [], [], []
+        for c_idx, frequency in enumerate(self.frequencies()):
+            weekly = frequency == WEEKLY
+            weeks = range(self.cycle_weeks) if weekly else range(1)
+            for week in weeks:
+                occ_class.append(c_idx)
+                occ_offset.append(week * self.slots_count)
+                occ_weekly.append(weekly)
+        return (np.array(occ_class, dtype=np.intp),
+                np.array(occ_offset, dtype=np.intp),
+                np.array(occ_weekly, dtype=bool))
+
+    def class_weeks(self, class_idx: int, cycle_slot: int) -> range:
+        """Недели семестра, в которые проходит занятие."""
+        assert self.term is not None
+        if self.frequencies()[class_idx] == WEEKLY:
+            return range(self.term.weeks_count)
+        return range(cycle_slot // self.slots_count, self.term.weeks_count, 2)
+
+    def available_sessions(self) -> np.ndarray:
+        """Матрица (занятия, слоты цикла): сколько учебных дат даёт такой слот за семестр."""
+        result = np.full((self.classes_count, self.cycle_slots_count), _UNLIMITED, dtype=np.int64)
+        if self.term is None:
+            return result
+        for c_idx in range(self.classes_count):
+            for cycle_slot in range(self.cycle_slots_count):
+                day = (cycle_slot % self.slots_count) // self.slots_per_day
+                result[c_idx, cycle_slot] = len(
+                    self.term.teaching_dates(day, self.class_weeks(c_idx, cycle_slot)))
+        return result
+
+    def class_sessions(self) -> np.ndarray:
+        return np.array([cls.sessions for cls in self.classes], dtype=np.int64)
+
+    # ---------- Кодирование ----------
+
     def encode(self, slots: np.ndarray, rooms: np.ndarray) -> np.ndarray:
         return np.asarray(slots) * self.rooms_count + np.asarray(rooms)
 
     def decode(self, chromosome: TChromosome) -> Tuple[np.ndarray, np.ndarray]:
-        """Возвращает (слоты, аудитории) для каждого занятия."""
+        """Возвращает (слоты цикла, аудитории) для каждого занятия."""
         genes = np.asarray(chromosome, dtype=np.intp)
         return genes // self.rooms_count, genes % self.rooms_count
 
@@ -146,16 +279,43 @@ class TimetablingProblem:
         suitable = self.suitable_rooms()
         suitable[~suitable.any(axis=1)] = True
 
-        slots = np.random.randint(0, self.slots_count, size=(count, self.classes_count))
+        slots = np.random.randint(0, self.cycle_slots_count, size=(count, self.classes_count))
         rooms = np.empty_like(slots)
         for class_idx in range(self.classes_count):
             allowed = np.flatnonzero(suitable[class_idx])
             rooms[:, class_idx] = np.random.choice(allowed, size=count)
         return self.encode(slots, rooms)
 
-    def slot_name(self, slot: int) -> str:
-        day, pair = divmod(int(slot), self.slots_per_day)
+    def slot_name(self, cycle_slot: int) -> str:
+        day, pair = divmod(int(cycle_slot) % self.slots_count, self.slots_per_day)
         return f"{self.days[day]} {self.slot_times[pair]}"
+
+    # ---------- Календарь семестра ----------
+
+    def term_plan(self, chromosome: TChromosome) -> List[Dict]:
+        """Разворачивает решение в даты семестра.
+
+        Для каждого занятия: периодичность, список дат (не больше нужного
+        числа пар) и нехватка — сколько пар не удалось поставить из-за
+        праздников и границ семестра.
+        """
+        slots, rooms = self.decode(chromosome)
+        plan = []
+        for c_idx, cls in enumerate(self.classes):
+            cycle_slot = int(slots[c_idx])
+            entry = {"recurrence": self.recurrence(c_idx, cycle_slot), "dates": [], "shortfall": 0}
+            if self.term is not None:
+                day = (cycle_slot % self.slots_count) // self.slots_per_day
+                dates = self.term.teaching_dates(day, self.class_weeks(c_idx, cycle_slot))
+                entry["dates"] = dates[:cls.sessions]
+                entry["shortfall"] = max(0, cls.sessions - len(dates))
+            plan.append(entry)
+        return plan
+
+
+def autumn_term_2026() -> Term:
+    """Осенний семестр 2026: 1 сентября — 27 декабря (17 недель), 4 ноября — праздник."""
+    return Term("Осенний семестр 2026", date(2026, 9, 1), date(2026, 12, 27), (date(2026, 11, 4),))
 
 
 def generate_problem() -> TimetablingProblem:
@@ -164,6 +324,7 @@ def generate_problem() -> TimetablingProblem:
     Лекции читаются потоку целиком (≈80 человек) и помещаются только в
     большую лекционную аудиторию; семинары и лабораторные проводятся
     у каждой группы отдельно в аудиториях соответствующего типа.
+    16 пар за семестр — каждую неделю (32 часа), 8 пар — раз в две недели.
     """
     rooms = [
         Room("101", 120, LECTURE_HALL),
@@ -197,71 +358,120 @@ def generate_problem() -> TimetablingProblem:
     for stream in streams:
         # Лекции потоку
         classes += [
-            CourseClass("Матанализ", LECTURE, 0, stream),
-            CourseClass("Матанализ", LECTURE, 0, stream),
-            CourseClass("Программирование", LECTURE, 1, stream),
-            CourseClass("Физика", LECTURE, 5, stream),
-            CourseClass("Дискр. матем.", LECTURE, 6, stream),
+            CourseClass("Матанализ", LECTURE, 0, stream, 16),
+            CourseClass("Матанализ", LECTURE, 0, stream, 16),
+            CourseClass("Программирование", LECTURE, 1, stream, 16),
+            CourseClass("Физика", LECTURE, 5, stream, 8),
+            CourseClass("Дискр. матем.", LECTURE, 6, stream, 16),
         ]
         # Практические занятия каждой группе
         for group in stream:
             classes += [
-                CourseClass("Матанализ", SEMINAR, 2, (group,)),
-                CourseClass("Программирование", LAB, 3, (group,)),
-                CourseClass("Англ. язык", SEMINAR, 4, (group,)),
-                CourseClass("Физика", SEMINAR, 5, (group,)),
-                CourseClass("Дискр. матем.", SEMINAR, 6, (group,)),
+                CourseClass("Матанализ", SEMINAR, 2, (group,), 16),
+                CourseClass("Программирование", LAB, 3, (group,), 8),
+                CourseClass("Англ. язык", SEMINAR, 4, (group,), 16),
+                CourseClass("Физика", SEMINAR, 5, (group,), 8),
+                CourseClass("Дискр. матем.", SEMINAR, 6, (group,), 8),
             ]
 
     # Факультатив для сводной группы из двух потоков (47 человек) — помещается в 102-ю
-    classes.append(CourseClass("Маш. обучение", LECTURE, 7, (0, 3)))
+    classes.append(CourseClass("Маш. обучение", LECTURE, 7, (0, 3), 8))
 
-    return TimetablingProblem(rooms, groups, teachers, classes)
+    return TimetablingProblem(rooms, groups, teachers, classes, term=autumn_term_2026())
+
+
+def _class_label(problem: TimetablingProblem, c_idx: int, rooms: np.ndarray) -> str:
+    cls = problem.classes[c_idx]
+    return f"{cls.subject} ({CLASS_TYPE_SHORT[cls.class_type]}) {problem.rooms[rooms[c_idx]].name}"
 
 
 def format_group_timetables(problem: TimetablingProblem, chromosome: TChromosome) -> str:
-    """Текстовое расписание каждой группы: строки — пары, столбцы — дни."""
+    """Текстовое расписание каждой группы на цикл: строки — пары, столбцы — дни.
+
+    При двухнедельном цикле для каждой группы выводятся две таблицы:
+    числитель и знаменатель.
+    """
     slots, rooms = problem.decode(chromosome)
+    occ_class, occ_offset, occ_weekly = problem.occurrences()
+    occ_slots = np.where(occ_weekly, slots[occ_class] % problem.slots_count + occ_offset,
+                         slots[occ_class])
     width = 26
     lines: List[str] = []
 
     for g_idx, group in enumerate(problem.groups):
-        grid = [[[] for _ in range(problem.days_count)] for _ in range(problem.slots_per_day)]
-        for c_idx, cls in enumerate(problem.classes):
-            if g_idx not in cls.groups:
-                continue
-            day, pair = divmod(int(slots[c_idx]), problem.slots_per_day)
-            grid[pair][day].append(
-                f"{cls.subject} ({CLASS_TYPE_SHORT[cls.class_type]}) {problem.rooms[rooms[c_idx]].name}")
-
         lines.append(f"\nГруппа {group.name} ({group.size} чел.)")
-        lines.append("       | " + " | ".join(d.ljust(width) for d in problem.days))
-        lines.append("-" * (9 + (width + 3) * problem.days_count))
-        for pair in range(problem.slots_per_day):
-            cells = []
-            for day in range(problem.days_count):
-                entries = grid[pair][day]
-                text = " / ".join(entries)
-                if len(entries) > 1:
-                    text = "!! " + text  # накладка у группы
-                cells.append(text[:width].ljust(width))
-            lines.append(f"{problem.slot_times[pair]}  | " + " | ".join(cells))
+        for week in range(problem.cycle_weeks):
+            grid = [[[] for _ in range(problem.days_count)] for _ in range(problem.slots_per_day)]
+            for o_idx, c_idx in enumerate(occ_class):
+                if g_idx not in problem.classes[c_idx].groups:
+                    continue
+                o_week, rest = divmod(int(occ_slots[o_idx]), problem.slots_count)
+                if o_week != week:
+                    continue
+                day, pair = divmod(rest, problem.slots_per_day)
+                label = _class_label(problem, c_idx, rooms)
+                grid[pair][day].append(label if occ_weekly[o_idx] else "*" + label)
+
+            if problem.cycle_weeks > 1:
+                lines.append(f"  {CYCLE_WEEK_NAMES[week]}")
+            lines.append("       | " + " | ".join(d.ljust(width) for d in problem.days))
+            lines.append("-" * (9 + (width + 3) * problem.days_count))
+            for pair in range(problem.slots_per_day):
+                cells = []
+                for day in range(problem.days_count):
+                    entries = grid[pair][day]
+                    text = " / ".join(entries)
+                    if len(entries) > 1:
+                        text = "!! " + text  # накладка у группы
+                    cells.append(text[:width].ljust(width))
+                lines.append(f"{problem.slot_times[pair]}  | " + " | ".join(cells))
+    if problem.cycle_weeks > 1:
+        lines.append("\n* — занятие раз в две недели")
 
     return "\n".join(lines)
 
 
 def format_class_list(problem: TimetablingProblem, chromosome: TChromosome) -> str:
-    """Список занятий с назначенным временем и аудиторией (по времени)."""
+    """Список занятий с назначенным временем, аудиторией и датами в семестре."""
     slots, rooms = problem.decode(chromosome)
+    plan = problem.term_plan(chromosome)
     lines = [f"{'#':>3}  {'Занятие':<32} {'Группы':<24} {'Чел.':>4}  "
-             f"{'Ауд.':<5} {'Мест':>4}  {'Время':<9} Преподаватель"]
-    for c_idx in np.lexsort((rooms, slots)):
+             f"{'Ауд.':<5} {'Мест':>4}  {'Время':<9} {'Нед.':<4} {'Пар':>7}  "
+             f"{'Даты':<13} Преподаватель"]
+    for c_idx in np.lexsort((rooms, slots % problem.slots_count)):
         cls = problem.classes[c_idx]
         room = problem.rooms[rooms[c_idx]]
         groups = ", ".join(problem.groups[g].name for g in cls.groups)
         title = f"{cls.subject} ({CLASS_TYPE_NAMES[cls.class_type]})"
+        entry = plan[c_idx]
+        dates = entry["dates"]
+        held = f"{len(dates)}/{cls.sessions}" if problem.term else "-"
+        span = f"{dates[0]:%d.%m}–{dates[-1]:%d.%m}" if dates else "-"
+        mark = " !!" if entry["shortfall"] else ""
         lines.append(
             f"{c_idx:>3}  {title:<32} {groups:<24} {problem.class_size(c_idx):>4}  "
             f"{room.name:<5} {room.capacity:>4}  {problem.slot_name(slots[c_idx]):<9} "
-            f"{problem.teachers[cls.teacher].name}")
+            f"{RECURRENCE_SHORT[entry['recurrence']] or 'все':<4} {held:>7}  {span:<13} "
+            f"{problem.teachers[cls.teacher].name}{mark}")
+    return "\n".join(lines)
+
+
+def format_term_summary(problem: TimetablingProblem, chromosome: TChromosome) -> str:
+    """Сводка по семестру: недели, праздники, сколько пар поставлено."""
+    term = problem.term
+    if term is None:
+        return "Семестр не задан — расписание на одну типовую неделю."
+    plan = problem.term_plan(chromosome)
+    needed = int(problem.class_sessions().sum())
+    held = sum(len(p["dates"]) for p in plan)
+    holidays = ", ".join(f"{d:%d.%m}" for d in term.holidays) or "нет"
+    lines = [
+        f"{term.name}: {term.start:%d.%m.%Y} — {term.end:%d.%m.%Y}, недель: {term.weeks_count} "
+        f"(1-я неделя — числитель), праздники: {holidays}",
+        f"Раз в две недели идут занятия, которым нужно не больше {term.biweekly_limit} пар",
+        f"Пар за семестр: поставлено {held} из {needed}",
+    ]
+    short = [(c, p["shortfall"]) for c, p in enumerate(plan) if p["shortfall"]]
+    for c_idx, shortfall in short:
+        lines.append(f"  !! {problem.classes[c_idx].subject}: не хватает {shortfall} пар")
     return "\n".join(lines)

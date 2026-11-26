@@ -1,6 +1,8 @@
 import { detectConflicts } from '../../domain/services/conflict-detector'
+import { recurrencesOverlap } from '../../domain/model/timetable'
 import type { ClassKind } from '../../domain/model/class-kind'
 import type { CourseClass, CourseClassId } from '../../domain/model/course-class'
+import type { Recurrence } from '../../domain/model/term'
 import type { Timetable } from '../../domain/model/timetable'
 import type { ClassConflict } from '../../domain/services/conflict-detector'
 
@@ -13,6 +15,15 @@ export const PERSPECTIVE_LABELS: Record<Perspective, string> = {
   teacher: 'Преподаватели',
 }
 
+/** Какие недели цикла показывать в сетке. */
+export type WeekFilter = 'all' | 'odd' | 'even'
+
+export const WEEK_FILTER_LABELS: Record<WeekFilter, string> = {
+  all: 'Обе недели',
+  odd: 'Числитель',
+  even: 'Знаменатель',
+}
+
 export interface PerspectiveOption {
   id: string
   label: string
@@ -22,6 +33,8 @@ export interface GridEntry {
   classId: CourseClassId
   subject: string
   kind: ClassKind
+  recurrence: Recurrence
+  sessions: number
   roomName: string
   teacherName: string
   groupNames: string
@@ -33,7 +46,7 @@ export interface GridEntry {
 export interface ScheduleGrid {
   days: ReadonlyArray<string>
   slotTimes: ReadonlyArray<string>
-  /** cells[pair][day] — занятия в этом слоте (больше одного — накладка). */
+  /** cells[pair][day] — занятия в этом слоте; числитель и знаменатель уживаются в одном слоте. */
   cells: ReadonlyArray<ReadonlyArray<ReadonlyArray<GridEntry>>>
   classesCount: number
 }
@@ -57,6 +70,7 @@ export function buildScheduleGrid(
   timetable: Timetable,
   perspective: Perspective,
   entityId: string,
+  weekFilter: WeekFilter = 'all',
 ): ScheduleGrid {
   const { problem } = timetable
   const { week } = problem
@@ -81,11 +95,14 @@ export function buildScheduleGrid(
   for (const cls of problem.classes) {
     if (!belongs(cls)) continue
     const assignment = timetable.assignmentOf(cls.id)
+    if (weekFilter !== 'all' && !recurrencesOverlap(assignment.recurrence, weekFilter)) continue
     classesCount++
     cells[assignment.slot.pair][assignment.slot.day].push({
       classId: cls.id,
       subject: cls.subject,
       kind: cls.kind,
+      recurrence: assignment.recurrence,
+      sessions: cls.sessions,
       roomName: problem.room(assignment.roomId).name,
       teacherName: problem.teacher(cls.teacherId).name,
       groupNames: cls.groupIds.map((g) => problem.group(g).name).join(', '),

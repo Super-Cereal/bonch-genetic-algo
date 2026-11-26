@@ -5,7 +5,8 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
 from resolvers.timetabling.timetabling import (
-    TimetablingProblem, CLASS_TYPE_SHORT, LECTURE, SEMINAR, LAB)
+    TimetablingProblem, CLASS_TYPE_SHORT, LECTURE, SEMINAR, LAB,
+    RECURRENCE_WEEKLY, RECURRENCE_ODD, RECURRENCE_EVEN, RECURRENCE_SHORT)
 from shared.dataclasses import Snapshot
 from visualization.interface import Plotter
 
@@ -57,23 +58,32 @@ class TimetablePlotter(Plotter):
 
         for g_idx, group in enumerate(problem.groups):
             ax = axes[g_idx]
+            # Слот недели -> [(занятие, повторение)]
             cells: dict = {}
             for c_idx, cls in enumerate(problem.classes):
                 if g_idx in cls.groups:
-                    cells.setdefault(int(slots[c_idx]), []).append(c_idx)
+                    week_slot = int(slots[c_idx]) % problem.slots_count
+                    recurrence = problem.recurrence(c_idx, int(slots[c_idx]))
+                    cells.setdefault(week_slot, []).append((c_idx, recurrence))
 
-            for slot, class_idxs in cells.items():
+            for slot, entries in cells.items():
                 day, pair = divmod(slot, problem.slots_per_day)
-                clash = len(class_idxs) > 1
-                cls = problem.classes[class_idxs[0]]
-                color = CLASH_COLOR if clash else CLASS_COLORS[cls.class_type]
-                ax.add_patch(Rectangle((day, pair), 1, 1, facecolor=color,
-                                       edgecolor='gray'))
-                text = "\n".join(
-                    f"{problem.classes[i].subject} ({CLASS_TYPE_SHORT[problem.classes[i].class_type]})"
-                    f"\nауд. {problem.rooms[rooms[i]].name}"
-                    for i in class_idxs)
-                ax.text(day + 0.5, pair + 0.5, text, ha='center', va='center', fontsize=6)
+                for c_idx, recurrence in entries:
+                    # Накладка, если другое занятие идёт в ту же неделю цикла
+                    clash = any(other != c_idx and (
+                        RECURRENCE_WEEKLY in (recurrence, other_rec) or recurrence == other_rec)
+                        for other, other_rec in entries)
+                    cls = problem.classes[c_idx]
+                    color = CLASH_COLOR if clash else CLASS_COLORS[cls.class_type]
+                    # Еженедельное — во всю ячейку, числитель — слева, знаменатель — справа
+                    x, width = {RECURRENCE_WEEKLY: (day, 1.0), RECURRENCE_ODD: (day, 0.5),
+                                RECURRENCE_EVEN: (day + 0.5, 0.5)}[recurrence]
+                    ax.add_patch(Rectangle((x, pair), width, 1, facecolor=color, edgecolor='gray'))
+                    suffix = f" {RECURRENCE_SHORT[recurrence]}" if recurrence != RECURRENCE_WEEKLY else ""
+                    ax.text(x + width / 2, pair + 0.5,
+                            f"{cls.subject}\n({CLASS_TYPE_SHORT[cls.class_type]}){suffix}"
+                            f"\nауд. {problem.rooms[rooms[c_idx]].name}",
+                            ha='center', va='center', fontsize=5.5 if width < 1 else 6)
 
             ax.set_xlim(0, problem.days_count)
             ax.set_ylim(problem.slots_per_day, 0)
@@ -90,5 +100,8 @@ class TimetablePlotter(Plotter):
         for j in range(groups_count, len(axes)):
             axes[j].axis('off')
 
-        fig.suptitle('Расписание групп (лучшее решение)')
+        title = 'Расписание групп (лучшее решение)'
+        if problem.cycle_weeks > 1:
+            title += ': половина ячейки — раз в две недели (слева числитель, справа знаменатель)'
+        fig.suptitle(title)
         plt.tight_layout()

@@ -21,9 +21,9 @@ function Page() {
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4">
           <div>
-            <h1 className="text-lg font-semibold">Составление расписания занятий</h1>
+            <h1 className="text-lg font-semibold">Расписание занятий на семестр</h1>
             <p className="text-sm text-slate-500">
-              Время и аудитория для каждой лекции, семинара и лабораторной — генетическим алгоритмом
+              Время, аудитория и даты каждой лекции, семинара и лабораторной — генетическим алгоритмом
             </p>
           </div>
           <div className="flex gap-2">

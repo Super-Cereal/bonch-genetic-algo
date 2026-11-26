@@ -5,6 +5,7 @@ export type ConstraintCode =
   | 'room_capacity'
   | 'room_type'
   | 'teacher_unavailable'
+  | 'term_shortfall'
   | 'group_gaps'
   | 'group_overload'
   | 'late_classes'
@@ -20,6 +21,8 @@ export interface ConstraintDefinition {
 /**
  * Каталог ограничений задачи. Жёсткие должны выполняться всегда —
  * иначе расписание недопустимо; мягкие лишь ухудшают его качество.
+ * Накладки, окна и поздние пары считаются по неделям цикла
+ * числитель/знаменатель (еженедельная накладка — это две накладки).
  */
 export const CONSTRAINTS: ReadonlyArray<ConstraintDefinition> = [
   { code: 'room_clashes', severity: 'hard', label: 'Две пары в одной аудитории одновременно' },
@@ -28,6 +31,7 @@ export const CONSTRAINTS: ReadonlyArray<ConstraintDefinition> = [
   { code: 'room_capacity', severity: 'hard', label: 'Аудитория меньше численности студентов' },
   { code: 'room_type', severity: 'hard', label: 'Неподходящий тип аудитории' },
   { code: 'teacher_unavailable', severity: 'hard', label: 'Пара в нерабочий день преподавателя' },
+  { code: 'term_shortfall', severity: 'hard', label: 'Пар не хватает дат в семестре' },
   { code: 'group_gaps', severity: 'soft', label: '«Окна» между парами у групп' },
   { code: 'group_overload', severity: 'soft', label: 'Пары сверх дневного лимита группы' },
   { code: 'late_classes', severity: 'soft', label: 'Пары на последнем слоте дня' },

@@ -6,10 +6,10 @@ from resolvers.timetabling.timetabling import TimetablingProblem
 
 
 def _count_clashes(keys: np.ndarray) -> np.ndarray:
-    """Число «лишних» занятий с совпадающим ключом в каждой строке.
+    """Число «лишних» вхождений с совпадающим ключом в каждой строке.
 
     Если k занятий претендуют на один ресурс (аудитория/преподаватель/группа
-    в один слот), это k - 1 накладок.
+    в один слот цикла), это k - 1 накладок.
     """
     if keys.shape[1] < 2:
         return np.zeros(len(keys), dtype=np.int64)
@@ -22,23 +22,29 @@ class TimetablingFitness:
 
     fitness = -(hard_weight * жёсткие_нарушения + мягкие_штрафы)
 
+    Расписание строится на цикл числитель/знаменатель: еженедельное
+    занятие занимает слот в обеих неделях цикла, занятие раз в две
+    недели — только в своей. Накладки считаются по неделям цикла.
+
     Жёсткие ограничения (расписание допустимо, только если их 0):
       * room_clashes        — два занятия в одной аудитории в одно время;
       * teacher_clashes     — преподаватель ведёт два занятия одновременно;
       * group_clashes       — у группы два занятия одновременно;
       * room_capacity       — аудитория меньше, чем число студентов;
-      * room_type           — тип аудитории не подходит занятию
-                              (лекция — в лекционной, лаба — в компьютерном классе);
-      * teacher_unavailable — занятие в день, когда преподаватель недоступен.
+      * room_type           — тип аудитории не подходит занятию;
+      * teacher_unavailable — занятие в день, когда преподаватель недоступен;
+      * term_shortfall      — в выбранный день недели за семестр набирается
+                              меньше учебных дат, чем нужно пар (праздники,
+                              начало/конец семестра посреди недели).
 
-    Мягкие ограничения (желательные свойства):
+    Мягкие ограничения (желательные свойства, по неделям цикла):
       * group_gaps          — «окна» между парами у групп;
       * group_overload      — больше max_classes_per_day пар в день у группы;
       * late_classes        — занятия на последней паре дня.
     """
 
     HARD = ("room_clashes", "teacher_clashes", "group_clashes",
-            "room_capacity", "room_type", "teacher_unavailable")
+            "room_capacity", "room_type", "teacher_unavailable", "term_shortfall")
     SOFT = ("group_gaps", "group_overload", "late_classes")
 
     def __init__(self, problem: TimetablingProblem,
@@ -50,7 +56,8 @@ class TimetablingFitness:
 
         self.rooms_count = problem.rooms_count
         self.slots_count = problem.slots_count
-        self.days_count = problem.days_count
+        self.cycle_slots = problem.cycle_slots_count
+        self.cycle_days = problem.cycle_weeks * problem.days_count
         self.slots_per_day = problem.slots_per_day
         self.groups_count = len(problem.groups)
         self.class_range = np.arange(problem.classes_count)
@@ -59,11 +66,17 @@ class TimetablingFitness:
         self.bad_type = ~problem.room_type_ok()
         self.class_teacher = np.array([c.teacher for c in problem.classes], dtype=np.intp)
         self.teacher_unavailable_mask = problem.teacher_unavailable()
+        self.sessions = problem.class_sessions()
+        self.available = problem.available_sessions()
 
-        # Пары (занятие, группа): поточное занятие учитывается у каждой группы
-        pairs = [(c_idx, g_idx) for c_idx, cls in enumerate(problem.classes)
-                 for g_idx in cls.groups]
-        self.pair_class = np.array([p[0] for p in pairs], dtype=np.intp)
+        # Вхождения занятий в цикл (еженедельное — в каждую неделю цикла)
+        self.occ_class, self.occ_offset, self.occ_weekly = problem.occurrences()
+        self.occ_teacher = self.class_teacher[self.occ_class]
+
+        # Пары (вхождение, группа): поточное занятие учитывается у каждой группы
+        pairs = [(o_idx, g_idx) for o_idx, c_idx in enumerate(self.occ_class)
+                 for g_idx in problem.classes[c_idx].groups]
+        self.pair_occ = np.array([p[0] for p in pairs], dtype=np.intp)
         self.pair_group = np.array([p[1] for p in pairs], dtype=np.intp)
 
     def violations(self, chromosomes: np.ndarray) -> Dict[str, np.ndarray]:
@@ -72,28 +85,37 @@ class TimetablingFitness:
         population_size = len(genes)
         slots = genes // self.rooms_count
         rooms = genes % self.rooms_count
-        group_slots = slots[:, self.pair_class]
+        week_slots = slots % self.slots_count
+
+        # Слот цикла каждого вхождения
+        occ_slots = np.where(self.occ_weekly[None, :],
+                             week_slots[:, self.occ_class] + self.occ_offset[None, :],
+                             slots[:, self.occ_class])
+        occ_rooms = rooms[:, self.occ_class]
+        group_slots = occ_slots[:, self.pair_occ]
 
         result = {
-            # Ген уже однозначно кодирует пару (слот, аудитория)
-            "room_clashes": _count_clashes(genes),
+            "room_clashes": _count_clashes(occ_rooms * self.cycle_slots + occ_slots),
             "teacher_clashes": _count_clashes(
-                self.class_teacher[None, :] * self.slots_count + slots),
+                self.occ_teacher[None, :] * self.cycle_slots + occ_slots),
             "group_clashes": _count_clashes(
-                self.pair_group[None, :] * self.slots_count + group_slots),
+                self.pair_group[None, :] * self.cycle_slots + group_slots),
             "room_capacity": self.bad_capacity[self.class_range[None, :], rooms].sum(axis=1),
             "room_type": self.bad_type[self.class_range[None, :], rooms].sum(axis=1),
             "teacher_unavailable": self.teacher_unavailable_mask[
-                self.class_teacher[None, :], slots].sum(axis=1),
+                self.class_teacher[None, :], week_slots].sum(axis=1),
+            "term_shortfall": np.clip(
+                self.sessions[None, :] - self.available[self.class_range[None, :], slots],
+                0, None).sum(axis=1),
         }
 
-        # Занятость групп: (особи, группы, дни, пары)
+        # Занятость групп: (особи, группы, дни цикла, пары)
         flat = (np.arange(population_size)[:, None] * self.groups_count
-                + self.pair_group[None, :]) * self.slots_count + group_slots
-        occupied = np.zeros(population_size * self.groups_count * self.slots_count, dtype=bool)
+                + self.pair_group[None, :]) * self.cycle_slots + group_slots
+        occupied = np.zeros(population_size * self.groups_count * self.cycle_slots, dtype=bool)
         occupied[flat.ravel()] = True
         occupied = occupied.reshape(population_size, self.groups_count,
-                                    self.days_count, self.slots_per_day)
+                                    self.cycle_days, self.slots_per_day)
 
         per_day = occupied.sum(axis=3)
         first = occupied.argmax(axis=3)
@@ -104,7 +126,7 @@ class TimetablingFitness:
         result["group_overload"] = np.clip(
             per_day - self.max_classes_per_day, 0, None).sum(axis=(1, 2))
         result["late_classes"] = (
-            slots % self.slots_per_day == self.slots_per_day - 1).sum(axis=1)
+            occ_slots % self.slots_per_day == self.slots_per_day - 1).sum(axis=1)
 
         return result
 

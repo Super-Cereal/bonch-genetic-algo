@@ -6,10 +6,11 @@ import type { ProblemDto } from '../http/dto'
 /**
  * Хранит задачу в localStorage браузера, чтобы правки не терялись при
  * перезагрузке. Если хранилище недоступно или данные повреждены —
- * ведёт себя как пустое.
+ * ведёт себя как пустое. Ключ версионирован: v2 добавил семестр и
+ * число пар за семестр, черновики v1 не читаются.
  */
 export class LocalStorageProblemRepository implements ProblemRepository {
-  constructor(private readonly key = 'timetabling.problem.v1') {}
+  constructor(private readonly key = 'timetabling.problem.v2') {}
 
   async load(): Promise<TimetablingProblem | null> {
     try {

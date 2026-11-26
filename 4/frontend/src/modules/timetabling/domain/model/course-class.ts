@@ -13,7 +13,11 @@ export interface CourseClassProps {
   teacherId: TeacherId
   /** Группы, посещающие занятие. Несколько групп — поточное занятие. */
   groupIds: ReadonlyArray<GroupId>
+  /** Сколько пар нужно провести за семестр (16 пар = 32 часа). */
+  sessions: number
 }
+
+export const MAX_SESSIONS = 210
 
 /** Занятие, которому нужно назначить время и аудиторию. */
 export class CourseClass {
@@ -23,6 +27,7 @@ export class CourseClass {
     readonly kind: ClassKind,
     readonly teacherId: TeacherId,
     readonly groupIds: ReadonlyArray<GroupId>,
+    readonly sessions: number,
   ) {}
 
   static create(props: CourseClassProps, id: CourseClassId = newId<'CourseClass'>()): CourseClass {
@@ -30,7 +35,11 @@ export class CourseClass {
     ensure(subject.length > 0, 'Название дисциплины не может быть пустым')
     const groupIds = [...new Set(props.groupIds)]
     ensure(groupIds.length > 0, `У занятия «${subject}» должна быть хотя бы одна группа`)
-    return new CourseClass(id, subject, props.kind, props.teacherId, groupIds)
+    ensure(
+      Number.isInteger(props.sessions) && props.sessions >= 1 && props.sessions <= MAX_SESSIONS,
+      `Число пар за семестр у «${subject}» должно быть целым от 1 до ${MAX_SESSIONS}`,
+    )
+    return new CourseClass(id, subject, props.kind, props.teacherId, groupIds, props.sessions)
   }
 
   get props(): CourseClassProps {
@@ -39,6 +48,7 @@ export class CourseClass {
       kind: this.kind,
       teacherId: this.teacherId,
       groupIds: this.groupIds,
+      sessions: this.sessions,
     }
   }
 

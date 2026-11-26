@@ -4,14 +4,17 @@ import { CourseClass } from './course-class'
 import { Group } from './group'
 import { REQUIRED_ROOM_TYPE, ROOM_TYPES, ROOM_TYPE_LABELS, Room } from './room'
 import { Teacher } from './teacher'
+import { Term } from './term'
 import { Week } from './week'
 import type { CourseClassId, CourseClassProps } from './course-class'
 import type { GroupId, GroupProps } from './group'
 import type { RoomId, RoomProps } from './room'
 import type { TeacherId, TeacherProps } from './teacher'
+import type { Frequency } from './term'
 
 interface ProblemParts {
   week: Week
+  term: Term
   rooms: ReadonlyArray<Room>
   groups: ReadonlyArray<Group>
   teachers: ReadonlyArray<Teacher>
@@ -26,13 +29,15 @@ export interface FeasibilityIssue {
 /**
  * Агрегат «Задача составления расписания».
  *
- * Единственная точка изменения аудиторий, групп, преподавателей и занятий.
+ * Единственная точка изменения семестра, аудиторий, групп, преподавателей
+ * и занятий.
  * Неизменяем: каждая команда возвращает новый экземпляр, проверив
  * инварианты (ссылочная целостность, уникальность названий).
  */
 export class TimetablingProblem {
   private constructor(
     readonly week: Week,
+    readonly term: Term,
     readonly rooms: ReadonlyArray<Room>,
     readonly groups: ReadonlyArray<Group>,
     readonly teachers: ReadonlyArray<Teacher>,
@@ -62,6 +67,7 @@ export class TimetablingProblem {
 
     return new TimetablingProblem(
       parts.week,
+      parts.term,
       [...parts.rooms],
       [...parts.groups],
       [...parts.teachers],
@@ -72,6 +78,7 @@ export class TimetablingProblem {
   static empty(): TimetablingProblem {
     return TimetablingProblem.create({
       week: Week.standard(),
+      term: Term.autumn2026(),
       rooms: [],
       groups: [],
       teachers: [],
@@ -107,6 +114,25 @@ export class TimetablingProblem {
     return this.rooms.filter((r) => r.canHost(cls.kind, size))
   }
 
+  /** Каждую неделю или раз в две недели — зависит от числа пар за семестр. */
+  frequencyOf(cls: CourseClass): Frequency {
+    return this.term.frequencyFor(cls.sessions)
+  }
+
+  /** Средняя нагрузка занятия на неделю: 1 — еженедельно, 0.5 — раз в две недели. */
+  weeklyLoad(cls: CourseClass): number {
+    return this.frequencyOf(cls) === 'weekly' ? 1 : 0.5
+  }
+
+  /** Наибольшее число учебных дат в одном дне недели за семестр. */
+  get maxSessionsPerSlot(): number {
+    let best = 0
+    for (let day = 0; day < this.week.daysCount; day++) {
+      best = Math.max(best, this.term.teachingDates(day, 'weekly').length)
+    }
+    return best
+  }
+
   classesOfGroup(id: GroupId): ReadonlyArray<CourseClass> {
     return this.classes.filter((c) => c.attends(id))
   }
@@ -134,29 +160,43 @@ export class TimetablingProblem {
       }
     }
 
+    const maxSessions = this.maxSessionsPerSlot
+    for (const cls of this.classes) {
+      if (cls.sessions > maxSessions) {
+        issues.push({
+          message: `${cls.subject}: нужно ${cls.sessions} пар, а в семестре не больше ${maxSessions} учебных недель`,
+        })
+      }
+    }
+
+    const load = (classes: ReadonlyArray<CourseClass>) =>
+      classes.reduce((sum, c) => sum + this.weeklyLoad(c), 0)
+
     for (const group of this.groups) {
-      const load = this.classesOfGroup(group.id).length
-      if (load > slots) {
-        issues.push({ message: `У группы ${group.name} ${load} пар — больше, чем слотов в неделе (${slots})` })
+      const groupLoad = load(this.classesOfGroup(group.id))
+      if (groupLoad > slots) {
+        issues.push({
+          message: `У группы ${group.name} ${groupLoad} пар в неделю — больше, чем слотов (${slots})`,
+        })
       }
     }
 
     for (const teacher of this.teachers) {
-      const load = this.classesOfTeacher(teacher.id).length
+      const teacherLoad = load(this.classesOfTeacher(teacher.id))
       const available = (this.week.daysCount - teacher.unavailableDays.length) * this.week.slotsPerDay
-      if (load > available) {
+      if (teacherLoad > available) {
         issues.push({
-          message: `У преподавателя ${teacher.name} ${load} пар, а доступных слотов только ${available}`,
+          message: `У преподавателя ${teacher.name} ${teacherLoad} пар в неделю, а доступных слотов только ${available}`,
         })
       }
     }
 
     for (const type of ROOM_TYPES) {
-      const demand = this.classes.filter((c) => REQUIRED_ROOM_TYPE[c.kind] === type).length
+      const demand = load(this.classes.filter((c) => REQUIRED_ROOM_TYPE[c.kind] === type))
       const supply = this.rooms.filter((r) => r.type === type).length * slots
       if (demand > supply) {
         issues.push({
-          message: `Занятиям нужно ${demand} слотов в аудиториях типа «${ROOM_TYPE_LABELS[type]}», доступно ${supply}`,
+          message: `Занятиям нужно ${demand} слотов в неделю в аудиториях типа «${ROOM_TYPE_LABELS[type]}», доступно ${supply}`,
         })
       }
     }
@@ -165,6 +205,10 @@ export class TimetablingProblem {
   }
 
   // ---------- Команды ----------
+
+  updateTerm(change: (term: Term) => Term): TimetablingProblem {
+    return this.with({ term: change(this.term) })
+  }
 
   addRoom(props: RoomProps): TimetablingProblem {
     return this.with({ rooms: [...this.rooms, Room.create(props)] })
@@ -227,6 +271,7 @@ export class TimetablingProblem {
   private with(changes: Partial<ProblemParts>): TimetablingProblem {
     return TimetablingProblem.create({
       week: this.week,
+      term: this.term,
       rooms: this.rooms,
       groups: this.groups,
       teachers: this.teachers,

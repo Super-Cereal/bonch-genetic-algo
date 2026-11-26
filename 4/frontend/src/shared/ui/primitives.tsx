@@ -64,7 +64,7 @@ export function CommitInput({
 }: {
   value: string | number
   onCommit: (text: string) => void
-  type?: 'text' | 'number'
+  type?: 'text' | 'number' | 'date'
   label: string
   className?: string
   step?: number

@@ -1,3 +1,5 @@
+import { recurrencesOverlap } from '../model/timetable'
+import { RECURRENCE_SHORT } from '../model/term'
 import type { ConstraintCode } from '../model/constraint'
 import type { CourseClassId } from '../model/course-class'
 import type { Timetable } from '../model/timetable'
@@ -35,10 +37,18 @@ export function detectConflicts(
       for (let j = i + 1; j < ids.length; j++) {
         const first = problem.courseClass(ids[i])
         const second = problem.courseClass(ids[j])
-        const pair = [first, second] as const
-        const describe = (other: typeof first) => `${other.subject}`
+        const a = timetable.assignmentOf(first.id)
+        const b = timetable.assignmentOf(second.id)
+        // Числитель и знаменатель в одном слоте не мешают друг другу
+        if (!recurrencesOverlap(a.recurrence, b.recurrence)) continue
 
-        if (timetable.assignmentOf(first.id).roomId === timetable.assignmentOf(second.id).roomId) {
+        const pair = [first, second] as const
+        const describe = (other: typeof first) => {
+          const short = RECURRENCE_SHORT[timetable.assignmentOf(other.id).recurrence]
+          return short ? `${other.subject} (${short})` : other.subject
+        }
+
+        if (a.roomId === b.roomId) {
           const room = problem.room(timetable.assignmentOf(first.id).roomId)
           for (const [cls, other] of [pair, [second, first] as const]) {
             add(cls.id, {
@@ -82,6 +92,12 @@ export function detectConflicts(
     }
     if (!room.fitsType(cls.kind)) {
       add(cls.id, { constraint: 'room_type', message: `Ауд. ${room.name} не подходит по типу` })
+    }
+    if (a.shortfall > 0) {
+      add(cls.id, {
+        constraint: 'term_shortfall',
+        message: `В семестре только ${a.dates.length} подходящих дат из ${cls.sessions} нужных`,
+      })
     }
     const teacher = problem.teacher(cls.teacherId)
     if (!teacher.isAvailableOn(a.slot.day)) {

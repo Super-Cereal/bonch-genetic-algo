@@ -4,6 +4,7 @@ import { CourseClass } from '../../domain/model/course-class'
 import { Group } from '../../domain/model/group'
 import { ROOM_TYPES, Room } from '../../domain/model/room'
 import { Teacher } from '../../domain/model/teacher'
+import { Term } from '../../domain/model/term'
 import { TimetablingProblem } from '../../domain/model/timetabling-problem'
 import { Week } from '../../domain/model/week'
 import type { ClassKind } from '../../domain/model/class-kind'
@@ -22,6 +23,7 @@ export const problemMapper = {
     return {
       days: [...problem.week.days],
       slotTimes: [...problem.week.slotTimes],
+      term: { ...problem.term.props, holidays: [...problem.term.holidays] },
       rooms: problem.rooms.map((r) => ({ name: r.name, capacity: r.capacity, type: r.type })),
       groups: problem.groups.map((g) => ({ name: g.name, size: g.size })),
       teachers: problem.teachers.map((t) => ({
@@ -33,6 +35,7 @@ export const problemMapper = {
         type: c.kind,
         teacher: teacherIndex.get(c.teacherId)!,
         groups: c.groupIds.map((g) => groupIndex.get(g)!),
+        sessions: c.sessions,
       })),
     }
   },
@@ -49,10 +52,12 @@ export const problemMapper = {
         kind: asClassKind(c.type),
         teacherId: at(teachers, c.teacher, 'преподаватель').id,
         groupIds: c.groups.map((g) => at(groups, g, 'группа').id),
+        sessions: c.sessions,
       }),
     )
     return TimetablingProblem.create({
       week: Week.create(dto.days, dto.slotTimes),
+      term: Term.create(dto.term),
       rooms,
       groups,
       teachers,

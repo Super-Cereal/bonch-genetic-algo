@@ -5,13 +5,26 @@ import type { CourseClassId } from './course-class'
 import type { RoomId } from './room'
 import type { SolverSettings } from './solver-settings'
 import type { TimetablingProblem } from './timetabling-problem'
+import type { IsoDate, Recurrence } from './term'
 import type { TimeSlot } from './week'
 
-/** Назначение занятия: когда и где оно проходит. */
+/** Назначение занятия: когда и где оно проходит в течение семестра. */
 export interface Assignment {
   classId: CourseClassId
+  /** День и пара в неделе. */
   slot: TimeSlot
   roomId: RoomId
+  /** Каждую неделю, по числителю или по знаменателю. */
+  recurrence: Recurrence
+  /** Конкретные даты занятий в семестре (не больше нужного числа пар). */
+  dates: ReadonlyArray<IsoDate>
+  /** Сколько пар не поместилось в семестр (праздники, границы семестра). */
+  shortfall: number
+}
+
+/** Пересекаются ли два повторения: еженедельное — с любым, числитель — с числителем. */
+export function recurrencesOverlap(a: Recurrence, b: Recurrence): boolean {
+  return a === 'weekly' || b === 'weekly' || a === b
 }
 
 export interface ConvergencePoint {
@@ -79,9 +92,13 @@ export class Timetable {
       ensure(byClass.has(cls.id), `Занятию «${cls.subject}» не назначено время`)
     }
     for (const a of assignments) {
-      problem.courseClass(a.classId)
+      const cls = problem.courseClass(a.classId)
       problem.room(a.roomId)
       ensure(problem.week.indexOf(a.slot) < problem.week.slotsCount, 'Слот вне учебной недели')
+      ensure(
+        a.dates.length + a.shortfall === cls.sessions,
+        `У занятия «${cls.subject}» число дат не сходится с числом пар`,
+      )
     }
     return new Timetable(problem, byClass, quality, run)
   }
@@ -94,6 +111,17 @@ export class Timetable {
     const assignment = this.byClass.get(classId)
     if (!assignment) throw new DomainError('Занятие отсутствует в расписании')
     return assignment
+  }
+
+  /** Сколько пар поставлено в календарь семестра и сколько требовалось. */
+  get sessionsTotals(): { planned: number; required: number } {
+    let planned = 0
+    let required = 0
+    for (const a of this.byClass.values()) {
+      planned += a.dates.length
+      required += a.dates.length + a.shortfall
+    }
+    return { planned, required }
   }
 
   isFor(problem: TimetablingProblem): boolean {

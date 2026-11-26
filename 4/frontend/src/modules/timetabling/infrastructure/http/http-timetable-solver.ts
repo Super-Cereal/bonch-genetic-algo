@@ -24,6 +24,9 @@ export class HttpTimetableSolver implements TimetableSolver {
       classId: problem.classes[i].id,
       slot: problem.week.slotAt(a.slot),
       roomId: problem.rooms[a.room].id,
+      recurrence: a.recurrence,
+      dates: a.dates,
+      shortfall: a.shortfall,
     }))
 
     const violations = Object.fromEntries(

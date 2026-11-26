@@ -11,7 +11,7 @@ from operators.elitism.top_n_elitism import TopNElitism
 from operators.termination.stagnation_termination import StagnationTermination
 from operators.termination.max_generations_termination import MaxGenerationsTermination
 from resolvers.timetabling.timetabling import (
-    generate_problem, format_group_timetables, format_class_list)
+    generate_problem, format_group_timetables, format_class_list, format_term_summary)
 from resolvers.timetabling.timetabling_fitness import TimetablingFitness
 from visualization.timetable_plotter import TimetablePlotter
 
@@ -23,6 +23,7 @@ VIOLATION_NAMES = {
     "room_capacity": "Аудитория меньше численности потока/группы",
     "room_type": "Неподходящий тип аудитории",
     "teacher_unavailable": "Пара в нерабочий день преподавателя",
+    "term_shortfall": "Не хватает учебных дат в семестре",
     "group_gaps": "«Окна» у групп",
     "group_overload": "Пары сверх лимита в день",
     "late_classes": "Пары на последнем слоте дня",
@@ -46,7 +47,7 @@ if __name__ == "__main__":
         crossover=UniformCrossover(0.9),
         mutation=TimetableMutation(
             mutation_rate=1.5 / problem.classes_count,  # ≈1.5 изменённых занятия на потомка
-            slots_count=problem.slots_count,
+            slots_count=problem.cycle_slots_count,
             rooms_count=problem.rooms_count,
             allowed_rooms=problem.suitable_rooms()),
         elitism=TopNElitism(5),
@@ -59,7 +60,8 @@ if __name__ == "__main__":
 
     print(f"Занятий: {problem.classes_count}, групп: {len(problem.groups)}, "
           f"аудиторий: {problem.rooms_count}, слотов: {problem.slots_count} "
-          f"({problem.days_count} дн. × {problem.slots_per_day} пар)")
+          f"({problem.days_count} дн. × {problem.slots_per_day} пар), "
+          f"цикл: {problem.cycle_weeks} нед.")
 
     start_time = time.perf_counter()
     best_individual, snapshots = ga.run(initial_population, seed=seed)
@@ -82,6 +84,7 @@ if __name__ == "__main__":
     for name in fitness.SOFT:
         print(f"  {VIOLATION_NAMES[name]:<45} {violations[name]}")
 
+    print("\n" + format_term_summary(problem, best))
     print("\n" + format_class_list(problem, best))
     print(format_group_timetables(problem, best))
 

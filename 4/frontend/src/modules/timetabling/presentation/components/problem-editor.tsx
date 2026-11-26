@@ -9,7 +9,7 @@ import type { ClassKind } from '../../domain/model/class-kind'
 import type { RoomType } from '../../domain/model/room'
 import type { TeacherId } from '../../domain/model/teacher'
 
-type Section = 'classes' | 'rooms' | 'groups' | 'teachers'
+type Section = 'term' | 'classes' | 'rooms' | 'groups' | 'teachers'
 
 const ROOM_TYPE_OPTIONS = ROOM_TYPES.map((t) => ({ value: t, label: ROOM_TYPE_LABELS[t] }))
 const KIND_OPTIONS = CLASS_KINDS.map((k) => ({ value: k, label: CLASS_KIND_LABELS[k] }))
@@ -25,7 +25,7 @@ function uniqueName(base: string, existing: ReadonlyArray<string>): string {
 /** Редактор задачи: все правки идут через команды агрегата TimetablingProblem. */
 export function ProblemEditor() {
   const { problem } = useLoadedWorkspace()
-  const [section, setSection] = useState<Section>('classes')
+  const [section, setSection] = useState<Section>('term')
 
   return (
     <Card
@@ -35,6 +35,7 @@ export function ProblemEditor() {
           value={section}
           onChange={setSection}
           tabs={[
+            { value: 'term', label: 'Семестр' },
             { value: 'classes', label: 'Занятия', count: problem.classes.length },
             { value: 'rooms', label: 'Аудитории', count: problem.rooms.length },
             { value: 'groups', label: 'Группы', count: problem.groups.length },
@@ -43,6 +44,7 @@ export function ProblemEditor() {
         />
       }
     >
+      {section === 'term' && <TermEditor />}
       {section === 'classes' && <ClassesEditor />}
       {section === 'rooms' && <RoomsEditor />}
       {section === 'groups' && <GroupsEditor />}
@@ -79,6 +81,94 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
     <Button variant="danger" aria-label={label} title={label} onClick={onClick} className="px-2">
       <TrashIcon />
     </Button>
+  )
+}
+
+function TermEditor() {
+  const { problem, changeProblem, tryChangeProblem } = useLoadedWorkspace()
+  const { term } = problem
+  const [holiday, setHoliday] = useState('')
+  const setTerm = (patch: Parameters<typeof term.update>[0]) =>
+    changeProblem((p) => p.updateTerm((t) => t.update(patch)))
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr]">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-600">Название</span>
+          <CommitInput label="Название семестра" value={term.name} onCommit={(name) => setTerm({ name })} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-600">Начало</span>
+          <CommitInput label="Начало семестра" type="date" value={term.startDate} onCommit={(startDate) => setTerm({ startDate })} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-600">Конец</span>
+          <CommitInput label="Конец семестра" type="date" value={term.endDate} onCommit={(endDate) => setTerm({ endDate })} />
+        </label>
+      </div>
+
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <div className="rounded-lg bg-slate-50 px-3 py-2">
+          <dt className="text-xs text-slate-500">Учебных недель</dt>
+          <dd className="text-lg font-semibold tabular-nums">{term.weeksCount}</dd>
+        </div>
+        <div className="rounded-lg bg-slate-50 px-3 py-2">
+          <dt className="text-xs text-slate-500">Раз в две недели — до</dt>
+          <dd className="text-lg font-semibold tabular-nums">{term.biweeklyLimit} пар</dd>
+        </div>
+        <div className="rounded-lg bg-slate-50 px-3 py-2">
+          <dt className="text-xs text-slate-500">Пар за семестр (все занятия)</dt>
+          <dd className="text-lg font-semibold tabular-nums">
+            {problem.classes.reduce((sum, c) => sum + c.sessions, 0)}
+          </dd>
+        </div>
+      </dl>
+      <p className="text-xs text-slate-500">
+        Недели считаются с понедельника недели начала семестра: 1-я — числитель, 2-я —
+        знаменатель и так далее. Даты до начала, после конца и праздники пропускаются.
+      </p>
+
+      <div>
+        <h3 className="mb-2 text-xs font-medium text-slate-600">Праздничные дни</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          {term.holidays.map((date) => (
+            <span key={date} className="inline-flex items-center gap-1 rounded-full border border-slate-300 py-0.5 pl-2.5 pr-1 text-xs tabular-nums">
+              {new Date(`${date}T00:00:00Z`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'short', timeZone: 'UTC' })}
+              <button
+                type="button"
+                aria-label={`Удалить праздник ${date}`}
+                onClick={() => tryChangeProblem((p) => p.updateTerm((t) => t.removeHoliday(date)))}
+                className="rounded-full px-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                ✕
+              </button>
+            </span>
+          ))}
+          {term.holidays.length === 0 && <span className="text-xs text-slate-500">Нет</span>}
+        </div>
+        <div className="mt-2 flex items-center gap-2">
+          <input
+            type="date"
+            aria-label="Дата праздника"
+            value={holiday}
+            min={term.startDate}
+            max={term.endDate}
+            onChange={(e) => setHoliday(e.target.value)}
+            className="rounded-md border border-slate-200 px-2 py-1 text-sm"
+          />
+          <Button
+            disabled={!holiday}
+            onClick={() => {
+              tryChangeProblem((p) => p.updateTerm((t) => t.addHoliday(holiday)))
+              setHoliday('')
+            }}
+          >
+            + Праздник
+          </Button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -270,9 +360,14 @@ function ClassesEditor() {
 
   return (
     <>
-      <Table head={['Дисциплина', 'Вид', 'Преподаватель', 'Группы', 'Чел.', 'Ауд.', '']}>
+      <p className="mb-2 text-xs text-slate-500">
+        Пар за семестр: до {problem.term.biweeklyLimit} — раз в две недели (числитель или
+        знаменатель выбирает алгоритм), больше — каждую неделю.
+      </p>
+      <Table head={['Дисциплина', 'Вид', 'Преподаватель', 'Группы', 'Пар за сем.', 'Чел.', 'Ауд.', '']}>
         {problem.classes.map((cls) => {
           const suitable = problem.suitableRooms(cls).length
+          const weekly = problem.frequencyOf(cls) === 'weekly'
           return (
             <tr key={cls.id}>
               <Cell className="min-w-40">
@@ -328,6 +423,19 @@ function ClassesEditor() {
                   })}
                 </div>
               </Cell>
+              <Cell className="w-24">
+                <CommitInput
+                  label="Пар за семестр"
+                  type="number"
+                  value={cls.sessions}
+                  onCommit={(v) =>
+                    changeProblem((p) => p.updateClass(cls.id, (c) => c.update({ sessions: Number(v) })))
+                  }
+                />
+                <span className="mt-0.5 block text-[11px] text-slate-500">
+                  {weekly ? 'каждую нед.' : 'раз в 2 нед.'}
+                </span>
+              </Cell>
               <Cell className="pt-2.5 tabular-nums text-slate-600">{problem.classSize(cls)}</Cell>
               <Cell
                 className={`pt-2.5 tabular-nums ${suitable === 0 ? 'font-semibold text-red-700' : 'text-slate-600'}`}
@@ -361,6 +469,7 @@ function ClassesEditor() {
               kind: 'seminar',
               teacherId: p.teachers[0].id,
               groupIds: [p.groups[0].id],
+              sessions: 16,
             }),
           )
         }
