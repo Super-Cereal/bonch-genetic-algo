@@ -1,0 +1,251 @@
+import { DomainError, ensure } from '#/shared/domain/domain-error'
+import { CLASS_KIND_LABELS } from './class-kind'
+import { CourseClass } from './course-class'
+import { Group } from './group'
+import { REQUIRED_ROOM_TYPE, ROOM_TYPES, ROOM_TYPE_LABELS, Room } from './room'
+import { Teacher } from './teacher'
+import { Week } from './week'
+import type { CourseClassId, CourseClassProps } from './course-class'
+import type { GroupId, GroupProps } from './group'
+import type { RoomId, RoomProps } from './room'
+import type { TeacherId, TeacherProps } from './teacher'
+
+interface ProblemParts {
+  week: Week
+  rooms: ReadonlyArray<Room>
+  groups: ReadonlyArray<Group>
+  teachers: ReadonlyArray<Teacher>
+  classes: ReadonlyArray<CourseClass>
+}
+
+/** Причина, по которой расписание без нарушений заведомо невозможно. */
+export interface FeasibilityIssue {
+  message: string
+}
+
+/**
+ * Агрегат «Задача составления расписания».
+ *
+ * Единственная точка изменения аудиторий, групп, преподавателей и занятий.
+ * Неизменяем: каждая команда возвращает новый экземпляр, проверив
+ * инварианты (ссылочная целостность, уникальность названий).
+ */
+export class TimetablingProblem {
+  private constructor(
+    readonly week: Week,
+    readonly rooms: ReadonlyArray<Room>,
+    readonly groups: ReadonlyArray<Group>,
+    readonly teachers: ReadonlyArray<Teacher>,
+    readonly classes: ReadonlyArray<CourseClass>,
+  ) {}
+
+  static create(parts: ProblemParts): TimetablingProblem {
+    assertUniqueNames(parts.rooms.map((r) => r.name), 'Аудитория')
+    assertUniqueNames(parts.groups.map((g) => g.name), 'Группа')
+    assertUniqueNames(parts.teachers.map((t) => t.name), 'Преподаватель')
+
+    const groupIds = new Set(parts.groups.map((g) => g.id))
+    const teacherIds = new Set(parts.teachers.map((t) => t.id))
+    for (const cls of parts.classes) {
+      ensure(teacherIds.has(cls.teacherId), `У занятия «${cls.subject}» не найден преподаватель`)
+      ensure(
+        cls.groupIds.every((g) => groupIds.has(g)),
+        `У занятия «${cls.subject}» указана несуществующая группа`,
+      )
+    }
+    for (const teacher of parts.teachers) {
+      ensure(
+        teacher.unavailableDays.every((d) => d < parts.week.daysCount),
+        `У преподавателя «${teacher.name}» отмечен день вне учебной недели`,
+      )
+    }
+
+    return new TimetablingProblem(
+      parts.week,
+      [...parts.rooms],
+      [...parts.groups],
+      [...parts.teachers],
+      [...parts.classes],
+    )
+  }
+
+  static empty(): TimetablingProblem {
+    return TimetablingProblem.create({
+      week: Week.standard(),
+      rooms: [],
+      groups: [],
+      teachers: [],
+      classes: [],
+    })
+  }
+
+  // ---------- Запросы ----------
+
+  room(id: RoomId): Room {
+    return found(this.rooms.find((r) => r.id === id), 'Аудитория')
+  }
+
+  group(id: GroupId): Group {
+    return found(this.groups.find((g) => g.id === id), 'Группа')
+  }
+
+  teacher(id: TeacherId): Teacher {
+    return found(this.teachers.find((t) => t.id === id), 'Преподаватель')
+  }
+
+  courseClass(id: CourseClassId): CourseClass {
+    return found(this.classes.find((c) => c.id === id), 'Занятие')
+  }
+
+  /** Число студентов на занятии — сумма численностей его групп. */
+  classSize(cls: CourseClass): number {
+    return cls.groupIds.reduce((sum, id) => sum + this.group(id).size, 0)
+  }
+
+  suitableRooms(cls: CourseClass): ReadonlyArray<Room> {
+    const size = this.classSize(cls)
+    return this.rooms.filter((r) => r.canHost(cls.kind, size))
+  }
+
+  classesOfGroup(id: GroupId): ReadonlyArray<CourseClass> {
+    return this.classes.filter((c) => c.attends(id))
+  }
+
+  classesOfTeacher(id: TeacherId): ReadonlyArray<CourseClass> {
+    return this.classes.filter((c) => c.teacherId === id)
+  }
+
+  get isSolvable(): boolean {
+    return this.rooms.length > 0 && this.classes.length > 0
+  }
+
+  /** Проверки, которые находят заведомо невыполнимые условия ещё до запуска алгоритма. */
+  feasibilityIssues(): ReadonlyArray<FeasibilityIssue> {
+    const issues: Array<FeasibilityIssue> = []
+    const slots = this.week.slotsCount
+
+    for (const cls of this.classes) {
+      if (this.suitableRooms(cls).length === 0) {
+        issues.push({
+          message:
+            `${cls.subject} (${CLASS_KIND_LABELS[cls.kind].toLowerCase()}, ${this.classSize(cls)} чел.): ` +
+            `нет аудитории типа «${ROOM_TYPE_LABELS[REQUIRED_ROOM_TYPE[cls.kind]]}» подходящей вместимости`,
+        })
+      }
+    }
+
+    for (const group of this.groups) {
+      const load = this.classesOfGroup(group.id).length
+      if (load > slots) {
+        issues.push({ message: `У группы ${group.name} ${load} пар — больше, чем слотов в неделе (${slots})` })
+      }
+    }
+
+    for (const teacher of this.teachers) {
+      const load = this.classesOfTeacher(teacher.id).length
+      const available = (this.week.daysCount - teacher.unavailableDays.length) * this.week.slotsPerDay
+      if (load > available) {
+        issues.push({
+          message: `У преподавателя ${teacher.name} ${load} пар, а доступных слотов только ${available}`,
+        })
+      }
+    }
+
+    for (const type of ROOM_TYPES) {
+      const demand = this.classes.filter((c) => REQUIRED_ROOM_TYPE[c.kind] === type).length
+      const supply = this.rooms.filter((r) => r.type === type).length * slots
+      if (demand > supply) {
+        issues.push({
+          message: `Занятиям нужно ${demand} слотов в аудиториях типа «${ROOM_TYPE_LABELS[type]}», доступно ${supply}`,
+        })
+      }
+    }
+
+    return issues
+  }
+
+  // ---------- Команды ----------
+
+  addRoom(props: RoomProps): TimetablingProblem {
+    return this.with({ rooms: [...this.rooms, Room.create(props)] })
+  }
+
+  updateRoom(id: RoomId, patch: Partial<RoomProps>): TimetablingProblem {
+    return this.with({ rooms: this.rooms.map((r) => (r.id === id ? r.update(patch) : r)) })
+  }
+
+  removeRoom(id: RoomId): TimetablingProblem {
+    return this.with({ rooms: this.rooms.filter((r) => r.id !== id) })
+  }
+
+  addGroup(props: GroupProps): TimetablingProblem {
+    return this.with({ groups: [...this.groups, Group.create(props)] })
+  }
+
+  updateGroup(id: GroupId, patch: Partial<GroupProps>): TimetablingProblem {
+    return this.with({ groups: this.groups.map((g) => (g.id === id ? g.update(patch) : g)) })
+  }
+
+  removeGroup(id: GroupId): TimetablingProblem {
+    const used = this.classesOfGroup(id).length
+    ensure(
+      used === 0,
+      `Группу ${this.group(id).name} нельзя удалить: она указана в ${used} занятиях. Сначала уберите её из занятий.`,
+    )
+    return this.with({ groups: this.groups.filter((g) => g.id !== id) })
+  }
+
+  addTeacher(props: TeacherProps): TimetablingProblem {
+    return this.with({ teachers: [...this.teachers, Teacher.create(props)] })
+  }
+
+  updateTeacher(id: TeacherId, change: (teacher: Teacher) => Teacher): TimetablingProblem {
+    return this.with({ teachers: this.teachers.map((t) => (t.id === id ? change(t) : t)) })
+  }
+
+  removeTeacher(id: TeacherId): TimetablingProblem {
+    const used = this.classesOfTeacher(id).length
+    ensure(
+      used === 0,
+      `Преподавателя ${this.teacher(id).name} нельзя удалить: он ведёт ${used} занятий. Сначала переназначьте их.`,
+    )
+    return this.with({ teachers: this.teachers.filter((t) => t.id !== id) })
+  }
+
+  addClass(props: CourseClassProps): TimetablingProblem {
+    return this.with({ classes: [...this.classes, CourseClass.create(props)] })
+  }
+
+  updateClass(id: CourseClassId, change: (cls: CourseClass) => CourseClass): TimetablingProblem {
+    return this.with({ classes: this.classes.map((c) => (c.id === id ? change(c) : c)) })
+  }
+
+  removeClass(id: CourseClassId): TimetablingProblem {
+    return this.with({ classes: this.classes.filter((c) => c.id !== id) })
+  }
+
+  private with(changes: Partial<ProblemParts>): TimetablingProblem {
+    return TimetablingProblem.create({
+      week: this.week,
+      rooms: this.rooms,
+      groups: this.groups,
+      teachers: this.teachers,
+      classes: this.classes,
+      ...changes,
+    })
+  }
+}
+
+function assertUniqueNames(names: ReadonlyArray<string>, entity: string) {
+  const seen = new Set<string>()
+  for (const name of names) {
+    const key = name.toLocaleLowerCase('ru')
+    ensure(!seen.has(key), `${entity} «${name}» уже существует`)
+    seen.add(key)
+  }
+}
+
+function found<T>(value: T | undefined, entity: string): T {
+  if (value === undefined) throw new DomainError(`${entity} не найдена`)
+  return value
+}

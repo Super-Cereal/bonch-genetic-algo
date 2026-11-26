@@ -8,6 +8,10 @@ import tailwindcss from '@tailwindcss/vite'
 
 const config = defineConfig({
   resolve: { tsconfigPaths: true },
+  server: {
+    // API составления расписания (python 4/server.py)
+    proxy: { '/api': process.env.API_URL ?? 'http://127.0.0.1:8000' },
+  },
   plugins: [
     devtools(),
     tailwindcss(),
