@@ -35,6 +35,7 @@ export function FeasibilityPanel() {
   const { problem } = useLoadedWorkspace()
   const issues = problem.feasibilityIssues()
   const stats = [
+    ['Дисциплин', problem.disciplines.length],
     ['Занятий', problem.classes.length],
     ['Недель в семестре', problem.term.weeksCount],
     ['Слотов в неделе', problem.week.slotsCount],

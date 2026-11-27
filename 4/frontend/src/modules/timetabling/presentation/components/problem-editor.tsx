@@ -1,19 +1,26 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, Card, CommitInput, Select, Tabs, TrashIcon, WarningIcon } from '#/shared/ui/primitives'
-import { CLASS_KINDS, CLASS_KIND_LABELS } from '../../domain/model/class-kind'
+import { CLASS_KINDS } from '../../domain/model/class-kind'
 import { ROOM_TYPES, ROOM_TYPE_LABELS } from '../../domain/model/room'
 import { useLoadedWorkspace } from '../state/workspace'
 import { KindMarker } from './kind-marker'
 import type { ClassKind } from '../../domain/model/class-kind'
+import type { Discipline } from '../../domain/model/discipline'
 import type { RoomType } from '../../domain/model/room'
 import type { MeetingPlan } from '../../domain/model/term'
 import type { TeacherId } from '../../domain/model/teacher'
 
-type Section = 'term' | 'classes' | 'rooms' | 'groups' | 'teachers'
+type Section = 'term' | 'disciplines' | 'rooms' | 'groups' | 'teachers'
 
 const ROOM_TYPE_OPTIONS = ROOM_TYPES.map((t) => ({ value: t, label: ROOM_TYPE_LABELS[t] }))
-const KIND_OPTIONS = CLASS_KINDS.map((k) => ({ value: k, label: CLASS_KIND_LABELS[k] }))
+const NO_TEACHER = ''
+
+const CLASS_KIND_PLURAL: Record<ClassKind, string> = {
+  lecture: 'Лекции',
+  seminar: 'Семинары',
+  lab: 'Лабораторные',
+}
 
 /** «2×нед. + раз в 2 нед.» — сколько встреч в сетке даёт объём занятия. */
 function describePlan(plan: MeetingPlan): string {
@@ -45,7 +52,7 @@ export function ProblemEditor() {
           onChange={setSection}
           tabs={[
             { value: 'term', label: 'Семестр' },
-            { value: 'classes', label: 'Занятия', count: problem.classes.length },
+            { value: 'disciplines', label: 'Дисциплины', count: problem.disciplines.length },
             { value: 'rooms', label: 'Аудитории', count: problem.rooms.length },
             { value: 'groups', label: 'Группы', count: problem.groups.length },
             { value: 'teachers', label: 'Преподаватели', count: problem.teachers.length },
@@ -54,7 +61,7 @@ export function ProblemEditor() {
       }
     >
       {section === 'term' && <TermEditor />}
-      {section === 'classes' && <ClassesEditor />}
+      {section === 'disciplines' && <DisciplinesEditor />}
       {section === 'rooms' && <RoomsEditor />}
       {section === 'groups' && <GroupsEditor />}
       {section === 'teachers' && <TeachersEditor />}
@@ -363,131 +370,166 @@ function TeachersEditor() {
   )
 }
 
-function ClassesEditor() {
+function DisciplinesEditor() {
   const { problem, changeProblem, tryChangeProblem } = useLoadedWorkspace()
-  const teacherOptions = problem.teachers.map((t) => ({ value: t.id, label: t.name }))
   const canAdd = problem.teachers.length > 0 && problem.groups.length > 0
+  const { pairsPerBiweeklyMeeting } = problem.term
 
   return (
     <>
       <p className="mb-2 text-xs text-slate-500">
-        Объём — академических часов за семестр (пара = 2 ч). Из него получается число встреч в
-        неделю: встреча раз в две недели даёт {problem.term.pairsPerBiweeklyMeeting * 2} ч,
-        еженедельная — {problem.term.pairsPerBiweeklyMeeting * 4} ч. Четная или нечетная
-        выбирает алгоритм.
+        Для каждого вида занятий укажите объём в академических часах за семестр (пара = 2 ч) и
+        преподавателя; 0 ч — такого вида занятий нет. Лекция читается всему потоку, семинары и
+        лабораторные — каждой группе отдельно, с тем же объёмом. Встреча раз в две недели даёт{' '}
+        {pairsPerBiweeklyMeeting * 2} ч, еженедельная — {pairsPerBiweeklyMeeting * 4} ч; четная или
+        нечетная неделя выбирает алгоритм.
       </p>
-      <Table head={['Дисциплина', 'Вид', 'Преподаватель', 'Группы', 'Часов', 'Чел.', 'Ауд.', '']}>
-        {problem.classes.map((cls) => {
-          const suitable = problem.suitableRooms(cls).length
-          return (
-            <tr key={cls.id}>
-              <Cell className="min-w-40">
-                <div className="flex items-start gap-2">
-                  <KindMarker kind={cls.kind} className="mt-1.5" />
-                  <CommitInput
-                    className="flex-1"
-                    label="Дисциплина"
-                    value={cls.subject}
-                    onCommit={(subject) => changeProblem((p) => p.updateClass(cls.id, (c) => c.update({ subject })))}
-                  />
-                </div>
+      <Table head={['Дисциплина', 'Группы', ...CLASS_KINDS.map((k) => CLASS_KIND_PLURAL[k]), '']}>
+        {problem.disciplines.map((discipline) => (
+          <tr key={discipline.id}>
+            <Cell className="min-w-40">
+              <CommitInput
+                label="Дисциплина"
+                value={discipline.subject}
+                onCommit={(subject) =>
+                  changeProblem((p) => p.updateDiscipline(discipline.id, (d) => d.update({ subject })))
+                }
+              />
+              <span className="mt-0.5 block text-[11px] leading-tight text-slate-500">
+                {discipline.groupIds.reduce((sum, g) => sum + problem.group(g).size, 0)} чел. ·{' '}
+                {discipline.plannedHours} ч по плану
+              </span>
+            </Cell>
+            <Cell>
+              <div className="flex min-w-36 max-w-56 flex-wrap gap-1">
+                {problem.groups.map((group) => {
+                  const on = discipline.attends(group.id)
+                  return (
+                    <button
+                      key={group.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() =>
+                        tryChangeProblem((p) =>
+                          p.updateDiscipline(discipline.id, (d) => d.toggleGroup(group.id)),
+                        )
+                      }
+                      className={`rounded-full border px-2 py-0.5 text-xs ${
+                        on
+                          ? 'border-slate-800 bg-slate-800 text-white'
+                          : 'border-slate-200 text-slate-500 hover:border-slate-400'
+                      }`}
+                    >
+                      {group.name}
+                    </button>
+                  )
+                })}
+              </div>
+            </Cell>
+            {CLASS_KINDS.map((kind) => (
+              <Cell key={kind} className="w-44 min-w-40">
+                <PartEditor discipline={discipline} kind={kind} />
               </Cell>
-              <Cell>
-                <Select<ClassKind>
-                  label="Вид занятия"
-                  value={cls.kind}
-                  options={KIND_OPTIONS}
-                  onChange={(kind) => tryChangeProblem((p) => p.updateClass(cls.id, (c) => c.update({ kind })))}
-                />
-              </Cell>
-              <Cell>
-                <Select<TeacherId>
-                  label="Преподаватель"
-                  value={cls.teacherId}
-                  options={teacherOptions}
-                  onChange={(teacherId) =>
-                    tryChangeProblem((p) => p.updateClass(cls.id, (c) => c.update({ teacherId })))
-                  }
-                />
-              </Cell>
-              <Cell>
-                <div className="flex min-w-48 max-w-64 flex-wrap gap-1">
-                  {problem.groups.map((group) => {
-                    const on = cls.attends(group.id)
-                    return (
-                      <button
-                        key={group.id}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() =>
-                          tryChangeProblem((p) => p.updateClass(cls.id, (c) => c.toggleGroup(group.id)))
-                        }
-                        className={`rounded-full border px-2 py-0.5 text-xs ${
-                          on
-                            ? 'border-slate-800 bg-slate-800 text-white'
-                            : 'border-slate-200 text-slate-500 hover:border-slate-400'
-                        }`}
-                      >
-                        {group.name}
-                      </button>
-                    )
-                  })}
-                </div>
-              </Cell>
-              <Cell className="w-32 min-w-28">
-                <CommitInput
-                  label="Академических часов за семестр"
-                  type="number"
-                  step={2}
-                  value={cls.hours}
-                  onCommit={(v) =>
-                    changeProblem((p) => p.updateClass(cls.id, (c) => c.update({ hours: Number(v) })))
-                  }
-                />
-                <span className="mt-0.5 block text-[11px] leading-tight text-slate-500">
-                  {cls.pairs} пар · {describePlan(problem.meetingPlanOf(cls))}
-                </span>
-              </Cell>
-              <Cell className="pt-2.5 tabular-nums text-slate-600">{problem.classSize(cls)}</Cell>
-              <Cell
-                className={`pt-2.5 tabular-nums ${suitable === 0 ? 'font-semibold text-red-700' : 'text-slate-600'}`}
-              >
-                <span
-                  title="Подходящих по типу и вместимости аудиторий"
-                  className="inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  {suitable === 0 && <WarningIcon />}
-                  {suitable}
-                </span>
-              </Cell>
-              <Cell className="w-10">
-                <RemoveButton
-                  label={`Удалить занятие ${cls.subject}`}
-                  onClick={() => tryChangeProblem((p) => p.removeClass(cls.id))}
-                />
-              </Cell>
-            </tr>
-          )
-        })}
+            ))}
+            <Cell className="w-10">
+              <RemoveButton
+                label={`Удалить дисциплину ${discipline.subject}`}
+                onClick={() => tryChangeProblem((p) => p.removeDiscipline(discipline.id))}
+              />
+            </Cell>
+          </tr>
+        ))}
       </Table>
       <Button
         className="mt-3"
         disabled={!canAdd}
         title={canAdd ? undefined : 'Сначала добавьте преподавателя и группу'}
         onClick={() =>
-          tryChangeProblem((p) =>
-            p.addClass({
-              subject: 'Новая дисциплина',
-              kind: 'seminar',
-              teacherId: p.teachers[0].id,
+          tryChangeProblem((p) => {
+            const teacherId = p.teachers[0].id
+            return p.addDiscipline({
+              subject: uniqueName('Дисциплина', p.disciplines.map((d) => d.subject)),
               groupIds: [p.groups[0].id],
-              hours: 32,
-            }),
-          )
+              parts: {
+                lecture: { hours: 32, teacherId },
+                seminar: { hours: 32, teacherId },
+                lab: { hours: 0, teacherId: null },
+              },
+            })
+          })
         }
       >
-        + Занятие
+        + Дисциплина
       </Button>
     </>
+  )
+}
+
+/** Объём и преподаватель одного вида занятий дисциплины. */
+function PartEditor({ discipline, kind }: { discipline: Discipline; kind: ClassKind }) {
+  const { problem, changeProblem, tryChangeProblem } = useLoadedWorkspace()
+  const part = discipline.parts[kind]
+  const active = part.hours > 0
+  const label = `${CLASS_KIND_PLURAL[kind]} «${discipline.subject}»`
+  const teacherOptions = [
+    ...(part.teacherId === null ? [{ value: NO_TEACHER, label: '— преподаватель —' }] : []),
+    ...problem.teachers.map((t) => ({ value: t.id, label: t.name })),
+  ]
+  const classes = discipline.toClasses().filter((c) => c.kind === kind)
+  const noRoom = classes.some((c) => problem.suitableRooms(c).length === 0)
+
+  /** При включении вида занятий без преподавателя берём того, кто уже ведёт дисциплину. */
+  const fallbackTeacher = (): TeacherId | null =>
+    part.teacherId ??
+    discipline.activeKinds.map((k) => discipline.parts[k].teacherId).find((t) => t !== null) ??
+    problem.teachers.at(0)?.id ??
+    null
+
+  return (
+    <div className={`space-y-1 ${active ? '' : 'opacity-60'}`}>
+      <div className="flex items-center gap-1.5">
+        <KindMarker kind={kind} />
+        <CommitInput
+          className="w-20"
+          label={`${label}: академических часов`}
+          type="number"
+          step={2}
+          value={part.hours}
+          onCommit={(v) =>
+            changeProblem((p) =>
+              p.updateDiscipline(discipline.id, (d) =>
+                d.updatePart(kind, { hours: Number(v), teacherId: fallbackTeacher() }),
+              ),
+            )
+          }
+        />
+        <span className="text-xs text-slate-500">ч</span>
+      </div>
+      <Select<string>
+        className="w-full"
+        label={`${label}: преподаватель`}
+        value={part.teacherId ?? NO_TEACHER}
+        options={teacherOptions}
+        onChange={(v) =>
+          tryChangeProblem((p) =>
+            p.updateDiscipline(discipline.id, (d) =>
+              d.updatePart(kind, { teacherId: v === NO_TEACHER ? null : (v as TeacherId) }),
+            ),
+          )
+        }
+      />
+      {active && classes.length > 0 && (
+        <span className="block text-[11px] leading-tight text-slate-500">
+          {classes[0].pairs} пар · {describePlan(problem.meetingPlanOf(classes[0]))}
+          {classes.length > 1 && ` · ${classes.length} гр.`}
+        </span>
+      )}
+      {noRoom && (
+        <span className="flex items-center gap-1 text-[11px] font-semibold leading-tight text-red-700">
+          <WarningIcon />
+          Нет подходящей аудитории
+        </span>
+      )}
+    </div>
   )
 }

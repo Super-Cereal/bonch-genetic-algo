@@ -1,12 +1,13 @@
 import { DomainError, ensure } from '#/shared/domain/domain-error'
 import { CLASS_KIND_LABELS } from './class-kind'
-import { CourseClass } from './course-class'
+import { Discipline } from './discipline'
 import { Group } from './group'
 import { REQUIRED_ROOM_TYPE, ROOM_TYPES, ROOM_TYPE_LABELS, Room } from './room'
 import { Teacher } from './teacher'
 import { Term } from './term'
 import { Week } from './week'
-import type { CourseClassId, CourseClassProps } from './course-class'
+import type { CourseClass, CourseClassId } from './course-class'
+import type { DisciplineId, DisciplineProps } from './discipline'
 import type { GroupId, GroupProps } from './group'
 import type { RoomId, RoomProps } from './room'
 import type { TeacherId, TeacherProps } from './teacher'
@@ -18,7 +19,7 @@ interface ProblemParts {
   rooms: ReadonlyArray<Room>
   groups: ReadonlyArray<Group>
   teachers: ReadonlyArray<Teacher>
-  classes: ReadonlyArray<CourseClass>
+  disciplines: ReadonlyArray<Discipline>
 }
 
 /** Причина, по которой расписание без нарушений заведомо невозможно. */
@@ -30,7 +31,7 @@ export interface FeasibilityIssue {
  * Агрегат «Задача составления расписания».
  *
  * Единственная точка изменения семестра, аудиторий, групп, преподавателей
- * и занятий.
+ * и дисциплин. Занятия (CourseClass) выводятся из дисциплин.
  * Неизменяем: каждая команда возвращает новый экземпляр, проверив
  * инварианты (ссылочная целостность, уникальность названий).
  */
@@ -41,6 +42,8 @@ export class TimetablingProblem {
     readonly rooms: ReadonlyArray<Room>,
     readonly groups: ReadonlyArray<Group>,
     readonly teachers: ReadonlyArray<Teacher>,
+    readonly disciplines: ReadonlyArray<Discipline>,
+    /** Занятия всех дисциплин — то, что раскладывает алгоритм. */
     readonly classes: ReadonlyArray<CourseClass>,
   ) {}
 
@@ -51,11 +54,14 @@ export class TimetablingProblem {
 
     const groupIds = new Set(parts.groups.map((g) => g.id))
     const teacherIds = new Set(parts.teachers.map((t) => t.id))
-    for (const cls of parts.classes) {
-      ensure(teacherIds.has(cls.teacherId), `У занятия «${cls.subject}» не найден преподаватель`)
+    for (const d of parts.disciplines) {
       ensure(
-        cls.groupIds.every((g) => groupIds.has(g)),
-        `У занятия «${cls.subject}» указана несуществующая группа`,
+        Object.values(d.parts).every((part) => part.teacherId === null || teacherIds.has(part.teacherId)),
+        `У дисциплины «${d.subject}» не найден преподаватель`,
+      )
+      ensure(
+        d.groupIds.every((g) => groupIds.has(g)),
+        `У дисциплины «${d.subject}» указана несуществующая группа`,
       )
     }
     for (const teacher of parts.teachers) {
@@ -71,7 +77,8 @@ export class TimetablingProblem {
       [...parts.rooms],
       [...parts.groups],
       [...parts.teachers],
-      [...parts.classes],
+      [...parts.disciplines],
+      parts.disciplines.flatMap((d) => d.toClasses()),
     )
   }
 
@@ -82,7 +89,7 @@ export class TimetablingProblem {
       rooms: [],
       groups: [],
       teachers: [],
-      classes: [],
+      disciplines: [],
     })
   }
 
@@ -98,6 +105,10 @@ export class TimetablingProblem {
 
   teacher(id: TeacherId): Teacher {
     return found(this.teachers.find((t) => t.id === id), 'Преподаватель')
+  }
+
+  discipline(id: DisciplineId): Discipline {
+    return found(this.disciplines.find((d) => d.id === id), 'Дисциплина')
   }
 
   courseClass(id: CourseClassId): CourseClass {
@@ -135,6 +146,14 @@ export class TimetablingProblem {
 
   classesOfTeacher(id: TeacherId): ReadonlyArray<CourseClass> {
     return this.classes.filter((c) => c.teacherId === id)
+  }
+
+  disciplinesOfGroup(id: GroupId): ReadonlyArray<Discipline> {
+    return this.disciplines.filter((d) => d.attends(id))
+  }
+
+  disciplinesOfTeacher(id: TeacherId): ReadonlyArray<Discipline> {
+    return this.disciplines.filter((d) => d.teaches(id))
   }
 
   get isSolvable(): boolean {
@@ -218,10 +237,10 @@ export class TimetablingProblem {
   }
 
   removeGroup(id: GroupId): TimetablingProblem {
-    const used = this.classesOfGroup(id).length
+    const used = this.disciplinesOfGroup(id).length
     ensure(
       used === 0,
-      `Группу ${this.group(id).name} нельзя удалить: она указана в ${used} занятиях. Сначала уберите её из занятий.`,
+      `Группу ${this.group(id).name} нельзя удалить: она указана в ${used} дисциплинах. Сначала уберите её из дисциплин.`,
     )
     return this.with({ groups: this.groups.filter((g) => g.id !== id) })
   }
@@ -235,24 +254,27 @@ export class TimetablingProblem {
   }
 
   removeTeacher(id: TeacherId): TimetablingProblem {
-    const used = this.classesOfTeacher(id).length
+    const used = this.disciplinesOfTeacher(id).length
     ensure(
       used === 0,
-      `Преподавателя ${this.teacher(id).name} нельзя удалить: он ведёт ${used} занятий. Сначала переназначьте их.`,
+      `Преподавателя ${this.teacher(id).name} нельзя удалить: он ведёт занятия по ${used} дисциплинам. Сначала переназначьте их.`,
     )
-    return this.with({ teachers: this.teachers.filter((t) => t.id !== id) })
+    return this.with({
+      teachers: this.teachers.filter((t) => t.id !== id),
+      disciplines: this.disciplines.map((d) => d.forgetTeacher(id)),
+    })
   }
 
-  addClass(props: CourseClassProps): TimetablingProblem {
-    return this.with({ classes: [...this.classes, CourseClass.create(props)] })
+  addDiscipline(props: DisciplineProps): TimetablingProblem {
+    return this.with({ disciplines: [...this.disciplines, Discipline.create(props)] })
   }
 
-  updateClass(id: CourseClassId, change: (cls: CourseClass) => CourseClass): TimetablingProblem {
-    return this.with({ classes: this.classes.map((c) => (c.id === id ? change(c) : c)) })
+  updateDiscipline(id: DisciplineId, change: (d: Discipline) => Discipline): TimetablingProblem {
+    return this.with({ disciplines: this.disciplines.map((d) => (d.id === id ? change(d) : d)) })
   }
 
-  removeClass(id: CourseClassId): TimetablingProblem {
-    return this.with({ classes: this.classes.filter((c) => c.id !== id) })
+  removeDiscipline(id: DisciplineId): TimetablingProblem {
+    return this.with({ disciplines: this.disciplines.filter((d) => d.id !== id) })
   }
 
   private with(changes: Partial<ProblemParts>): TimetablingProblem {
@@ -262,7 +284,7 @@ export class TimetablingProblem {
       rooms: this.rooms,
       groups: this.groups,
       teachers: this.teachers,
-      classes: this.classes,
+      disciplines: this.disciplines,
       ...changes,
     })
   }

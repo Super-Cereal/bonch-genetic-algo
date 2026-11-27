@@ -20,7 +20,10 @@ export interface CourseClassProps {
 export const ACADEMIC_HOURS_PER_PAIR = 2
 export const MAX_HOURS = 1000
 
-/** Занятие, которому нужно назначить время и аудиторию. */
+/**
+ * Занятие, которому нужно назначить время и аудиторию: один вид занятий
+ * дисциплины для потока или группы. Создаётся дисциплиной (Discipline).
+ */
 export class CourseClass {
   private constructor(
     readonly id: CourseClassId,
@@ -62,18 +65,7 @@ export class CourseClass {
     return this.hours / ACADEMIC_HOURS_PER_PAIR
   }
 
-  update(patch: Partial<CourseClassProps>): CourseClass {
-    return CourseClass.create({ ...this.props, ...patch }, this.id)
-  }
-
   attends(groupId: GroupId): boolean {
     return this.groupIds.includes(groupId)
-  }
-
-  toggleGroup(groupId: GroupId): CourseClass {
-    const groupIds = this.attends(groupId)
-      ? this.groupIds.filter((g) => g !== groupId)
-      : [...this.groupIds, groupId]
-    return this.update({ groupIds })
   }
 }

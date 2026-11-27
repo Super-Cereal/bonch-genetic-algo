@@ -20,6 +20,16 @@ export interface ProblemDto {
   }>
 }
 
+/** Формат черновика в localStorage: вместо занятий — дисциплины. */
+export interface StoredProblemDto extends Omit<ProblemDto, 'classes'> {
+  disciplines: Array<{
+    subject: string
+    groups: Array<number>
+    /** По видам занятий: академических часов и индекс преподавателя (null — не назначен). */
+    parts: Record<string, { hours: number; teacher: number | null }>
+  }>
+}
+
 export interface SolveRequestDto {
   problem: ProblemDto
   settings: Record<string, number>
