@@ -12,6 +12,7 @@ export interface SolverSettingsProps {
   /** Во сколько раз жёсткое нарушение «дороже» мягкого. */
   hardWeight: number
   maxClassesPerDay: number
+  minClassesPerDay: number
   seed: number
 }
 
@@ -37,6 +38,7 @@ export const SETTING_SPECS: ReadonlyArray<SettingSpec> = [
   { key: 'eliteCount', label: 'Элита', hint: 'Лучшие особи без изменений', min: 0, max: 200, step: 1, integer: true },
   { key: 'hardWeight', label: 'Вес жёстких ограничений', hint: 'Штраф за одно жёсткое нарушение', min: 1, max: 1_000_000, step: 100, integer: false },
   { key: 'maxClassesPerDay', label: 'Пар в день у группы', hint: 'Больше — мягкий штраф', min: 1, max: 20, step: 1, integer: true },
+  { key: 'minClassesPerDay', label: 'Минимальное кол-во пар в день у группы', hint: 'Меньше — мягкий штраф', min: 1, max: 20, step: 1, integer: true },
   { key: 'seed', label: 'Seed', hint: 'Зерно генератора случайных чисел', min: 0, max: 2 ** 31 - 1, step: 1, integer: true },
 ]
 
@@ -50,6 +52,7 @@ const DEFAULTS: SolverSettingsProps = {
   eliteCount: 5,
   hardWeight: 1000,
   maxClassesPerDay: 3,
+  minClassesPerDay: 2,
   seed: 0,
 }
 

@@ -8,6 +8,7 @@ export type ConstraintCode =
   | 'term_shortfall'
   | 'group_gaps'
   | 'group_overload'
+  | 'group_underload'
   | 'late_classes'
 
 export type ConstraintSeverity = 'hard' | 'soft'
@@ -34,6 +35,7 @@ export const CONSTRAINTS: ReadonlyArray<ConstraintDefinition> = [
   { code: 'term_shortfall', severity: 'hard', label: 'Пар не хватает дат в семестре' },
   { code: 'group_gaps', severity: 'soft', label: '«Окна» между парами у групп' },
   { code: 'group_overload', severity: 'soft', label: 'Пары сверх дневного лимита группы' },
+  { code: 'group_underload', severity: 'soft', label: 'Пары меньше дневного лимита группы' },
   { code: 'late_classes', severity: 'soft', label: 'Пары на последнем слоте дня' },
 ]
 

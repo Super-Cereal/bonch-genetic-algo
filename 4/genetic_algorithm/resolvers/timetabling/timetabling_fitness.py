@@ -42,19 +42,22 @@ class TimetablingFitness:
     Мягкие ограничения (желательные свойства, по неделям цикла):
       * group_gaps          — «окна» между парами у групп;
       * group_overload      — больше max_classes_per_day пар в день у группы;
+      * group_underload     — меньше min_classes_per_day пар в день у группы;
       * late_classes        — занятия на последней паре дня.
     """
 
     HARD = ("room_clashes", "teacher_clashes", "group_clashes",
             "room_capacity", "room_type", "teacher_unavailable", "term_shortfall")
-    SOFT = ("group_gaps", "group_overload", "late_classes")
+    SOFT = ("group_gaps", "group_overload", "group_underload", "late_classes")
 
     def __init__(self, problem: TimetablingProblem,
                  hard_weight: float = 1000.0,
-                 max_classes_per_day: int = 3):
+                 max_classes_per_day: int = 3,
+                 min_classes_per_day: int = 2):
         self.problem = problem
         self.hard_weight = hard_weight
         self.max_classes_per_day = max_classes_per_day
+        self.min_classes_per_day = min_classes_per_day
 
         self.rooms_count = problem.rooms_count
         self.slots_count = problem.slots_count
@@ -133,6 +136,11 @@ class TimetablingFitness:
         result["group_gaps"] = gaps.sum(axis=(1, 2))
         result["group_overload"] = np.clip(
             per_day - self.max_classes_per_day, 0, None).sum(axis=(1, 2))
+        result["group_underload"] = np.where(
+            per_day > 0,
+            np.clip(self.min_classes_per_day - per_day, 0, None),
+            0,
+        ).sum(axis=(1, 2))
         result["late_classes"] = (
             occ_slots % self.slots_per_day == self.slots_per_day - 1).sum(axis=1)
 

@@ -24,17 +24,17 @@ from typing import Any, Dict, List
 
 import numpy as np
 
-from core.genetic_algorithm import GeneticAlgorithm
-from operators.crossovers.uniform_crossover import UniformCrossover
-from operators.elitism.top_n_elitism import TopNElitism
-from operators.mutations.timetable_mutation import TimetableMutation
-from operators.selections.tournament_selection import TournamentSelection
-from operators.termination.max_generations_termination import MaxGenerationsTermination
-from operators.termination.stagnation_termination import StagnationTermination
-from resolvers.timetabling.timetabling import (
+from genetic_algorithm.core.genetic_algorithm import GeneticAlgorithm
+from genetic_algorithm.operators.crossovers.uniform_crossover import UniformCrossover
+from genetic_algorithm.operators.elitism.top_n_elitism import TopNElitism
+from genetic_algorithm.operators.mutations.timetable_mutation import TimetableMutation
+from genetic_algorithm.operators.selections.tournament_selection import TournamentSelection
+from genetic_algorithm.operators.termination.max_generations_termination import MaxGenerationsTermination
+from genetic_algorithm.operators.termination.stagnation_termination import StagnationTermination
+from genetic_algorithm.resolvers.timetabling.timetabling import (
     ACADEMIC_HOURS_PER_PAIR, ROOM_TYPES_FOR_CLASS, CourseClass, Group, Room, Teacher, Term,
     TimetablingProblem, generate_problem)
-from resolvers.timetabling.timetabling_fitness import TimetablingFitness
+from genetic_algorithm.resolvers.timetabling.timetabling_fitness import TimetablingFitness
 
 
 ROOM_TYPES = {room_type for types in ROOM_TYPES_FOR_CLASS.values() for room_type in types}
@@ -56,6 +56,7 @@ SETTINGS_SPEC = {
     "eliteCount":        (5, 0, 200, int),
     "hardWeight":        (1000.0, 1.0, 1e6, float),
     "maxClassesPerDay":  (3, 1, 20, int),
+    "minClassesPerDay":  (2, 1, 20, int),
     "seed":              (0, 0, 2**31 - 1, int),
 }
 
@@ -219,7 +220,8 @@ def solve(request: Any) -> Dict[str, Any]:
     np.random.seed(seed)
 
     fitness = TimetablingFitness(problem, hard_weight=settings["hardWeight"],
-                                 max_classes_per_day=settings["maxClassesPerDay"])
+                                 max_classes_per_day=settings["maxClassesPerDay"],
+                                 min_classes_per_day=settings["minClassesPerDay"])
     ga = GeneticAlgorithm(
         fitness=fitness,
         selection=TournamentSelection(settings["tournamentSize"]),
